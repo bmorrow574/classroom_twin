@@ -146,6 +146,38 @@ class Classroom:
             name=name, hovertext=hover or name, hoverinfo="text", showlegend=False,
         )
 
+        @staticmethod
+        def _legend_traces(color_by: str) -> list:
+            """Invisible traces that exist only to draw the key and color bar."""
+            def item(name, color, symbol="square"):
+                return go.Scatter3d(x=[None], y=[None], z=[None], mode="markers", name=name,
+                                    marker=dict(size=10, color=color, symbol=symbol), showlegend=True)
+
+            items = [item("Chair", "#3b5f8a"), item("Teacher desk", "#6b4f3a"),
+                    item("Empty desk", "#bbbbbb")]
+
+            red_green = [[0, "rgb(220,80,90)"], [1, "rgb(0,220,90)"]]
+            if color_by == "average":
+                scale = dict(cmin=55, cmax=95, title="Avg test<br>score")
+            elif color_by == "prediction":
+                scale = dict(cmin=0, cmax=7, title="Predicted<br>gain (pts)")
+            else:
+                scale = None
+
+            if scale:   # gradient color bar on the right
+                items.append(go.Scatter3d(
+                    x=[None], y=[None], z=[None], mode="markers", showlegend=False, hoverinfo="skip",
+                    marker=dict(color=[scale["cmin"]], colorscale=red_green, cmin=scale["cmin"],
+                                cmax=scale["cmax"], showscale=True,
+                                colorbar=dict(title=scale["title"], thickness=18, len=0.6, x=0.98)),
+                ))
+            elif color_by == "ses":
+                items += [item("Desk: low income", "#d9534f"), item("Desk: middle income", "#f0ad4e"),
+                        item("Desk: high income", "#5cb85c")]
+            else:
+                items.append(item("Student desk", "#4a7ab5"))
+            return items
+        
     def build_figure(self, color_by: str = "average", predictions=None, title_note: str = "") -> go.Figure:
         """color_by: 'average' (test score), 'ses' (income band), 'prediction', or 'none'.
         For 'prediction', pass a DataFrame from assignments.predict_class()."""
@@ -203,6 +235,8 @@ class Classroom:
             textfont=dict(size=10, color="#222"), hoverinfo="skip", showlegend=False,
         ))
 
+        traces += self._legend_traces(color_by)
+
         fig = go.Figure(traces)
         fig.update_layout(
             title=f"Grade 5 Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by}){title_note}",
@@ -214,5 +248,9 @@ class Classroom:
                 camera=dict(eye=dict(x=-1.3, y=-1.6, z=1.1)),
             ),
             margin=dict(l=0, r=0, t=40, b=0),
+            showlegend=True,
+            legend=dict(title="Key", x=0.01, y=0.95, bgcolor="rgba(255,255,255,0.85)",
+                        bordercolor="#999", borderwidth=1),
+        
         )
         return fig
