@@ -8,8 +8,12 @@ room (whiteboard + teacher desk) is at the far end of the y-axis.
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
+from os import path
+from pathlib import Path
 
+from numpy import empty
 import plotly.graph_objects as go
 
 from students import Student
@@ -61,6 +65,69 @@ class Classroom:
         for desk, s in zip(self.desks, students):
             desk.student, s.desk_number = s, desk.number
 
+        def save_seating_chart(self, path) -> None:
+            """Write the current seating to a CSV the teacher can edit.
+            Only desk_number and student_id are read back; other columns are there to help decide."""
+            with open(path, "w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["desk_number", "student_id", "avg_score", "reading", "math",
+                        "ell", "iep", "learning_style", "engagement"])
+                for d in sorted(self.desks, key=lambda d: d.number):
+                    s = d.student
+                    if s is None:
+                    w.writerow([d.number, "", "", "", "", "", "", "", ""])
+                    else:
+                    w.writerow([d.number, s.student_id, s.scores.average, s.scores.reading, s.scores.math,
+                                s.ses.english_language_learner, s.profile.has_iep,
+                                s.profile.preferred_learning_style, s.profile.engagement_level])
+
+        def seat_from_chart(self, students: list[Student], path) -> None:
+            """Seat students from a teacher-edited CSV (columns: desk_number, student_id).
+            Anyone not placed in the chart is put at the remaining empty desks, with a warning."""
+            by_id = {s.student_id: s for s in students}
+            desks_by_num = {d.number: d for d in self.desks}
+            for d in self.desks:
+                d.student = None
+            for s in students:
+                s.desk_number = None
+
+            placed = set()
+            with open(path, newline="") as f:
+                for line, row in enumerate(csv.DictReader(f), start=2):
+                    sid = (row.get("student_id") or "").strip()
+                    if not sid:
+                        continue
+                    num = int(row["desk_number"])
+                    if num not in desks_by_num:
+                        raise ValueError(f"Line {line}: desk {num} doesn't exist (desks are 1-{len(self.desks)}).")
+                    if sid not in by_id:
+                        raise ValueError(f"Line {line}: unknown student ID '{sid}'.")
+                    if sid in placed:
+                        raise ValueError(f"Line {line}: {sid} is assigned to more than one desk.")
+                    if desks_by_num[num].student is not None:
+                        raise ValueError(f"Line {line}: desk {num} already has {desks_by_num[num].student.student_id}.")
+                    desks_by_num[num].student = by_id[sid]
+                    by_id[sid].desk_number = num
+                    placed.add(sid)
+
+            leftovers = [s for s in students if s.student_id not in placed]
+            empty = [d for d in sorted(self.desks, key=lambda d: d.number) if d.student is None]
+            if len(leftovers) > len(empty):
+                raise ValueError("More unplaced students than empty desks.")
+            for s, d in zip(leftovers, empty):
+                d.student, s.desk_number = s, d.number
+            if leftovers:
+                print("Note: not in your chart, auto-seated:",
+                    ", ".join(f"{s.student_id}→desk {s.desk_number}" for s in leftovers))
+
+        def print_desk_map(self) -> None:
+            """Text map of the room as the teacher sees it from the front."""
+            print("\n            [ WHITEBOARD / TEACHER ]")
+            for y in sorted({d.y for d in self.desks}, reverse=True):
+                row = sorted((d for d in self.desks if d.y == y), key=lambda d: d.x)
+                print("  " + "  ".join(f"{d.number:>2}:{d.student.student_id if d.student else '------'}" for d in row))
+            print()
+    
     def find_student(self, student_id: str) -> Student | None:
         return next((d.student for d in self.desks if d.student and d.student.student_id == student_id), None)
 
