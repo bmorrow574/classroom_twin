@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated outputs (rebuild with: python main.py)
+classroom_3d.html
+students.csv
+
+# Never commit real student data
+data/real/
+*.real.csv
+
+# Editors / OS
+.vscode/settings.json
+.DS_Store

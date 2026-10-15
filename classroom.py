@@ -1,0 +1,138 @@
+"""
+classroom.py — The physical 3D classroom: room, desks, teacher area, and
+seating chart. Rendered with Plotly so the model can be rotated/zoomed in a browser.
+
+Units are feet. Origin (0,0,0) is the back-left floor corner; the front of the
+room (whiteboard + teacher desk) is at the far end of the y-axis.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import plotly.graph_objects as go
+
+from students import Student
+
+ROOM_W, ROOM_D, ROOM_H = 30.0, 32.0, 10.0   # width (x), depth (y), height (z)
+DESK_W, DESK_D, DESK_H = 2.0, 1.6, 2.3      # student desk size
+
+
+@dataclass
+class Desk:
+    number: int
+    x: float          # centre x
+    y: float          # centre y
+    student: Student | None = None
+
+
+class Classroom:
+    def __init__(self, n_desks: int = 22, columns: int = 6):
+        if not 20 <= n_desks <= 22:
+            raise ValueError("This classroom is designed for 20-22 desks.")
+        self.desks = self._layout_desks(n_desks, columns)
+
+    # -- layout -----------------------------------------------------------
+    @staticmethod
+    def _layout_desks(n: int, columns: int) -> list[Desk]:
+        """Rows of desks facing the front (high y). Last row may be partial."""
+        rows = -(-n // columns)                        # ceiling division
+        x_gap = (ROOM_W - 6) / (columns - 1)           # 3 ft side aisles
+        y_start, y_gap = 5.0, 4.5                      # back row → front
+        desks, num = [], 1
+        for r in range(rows):
+            in_row = min(columns, n - r * columns)
+            offset = (columns - in_row) * x_gap / 2    # centre a partial row
+            for c in range(in_row):
+                desks.append(Desk(num, 3 + offset + c * x_gap, y_start + r * y_gap))
+                num += 1
+        # number desks front-to-back so Desk 1 is nearest the teacher
+        desks.sort(key=lambda d: (-d.y, d.x))
+        for i, d in enumerate(desks, 1):
+            d.number = i
+        return desks
+
+    # -- seating ----------------------------------------------------------
+    def seat_students(self, students: list[Student]) -> None:
+        if len(students) > len(self.desks):
+            raise ValueError(f"{len(students)} students but only {len(self.desks)} desks.")
+        for desk in self.desks:
+            desk.student = None
+        for desk, s in zip(self.desks, students):
+            desk.student, s.desk_number = s, desk.number
+
+    def find_student(self, student_id: str) -> Student | None:
+        return next((d.student for d in self.desks if d.student and d.student.student_id == student_id), None)
+
+    # -- 3D rendering -----------------------------------------------------
+    @staticmethod
+    def _box(x0, y0, z0, dx, dy, dz, color, name, hover="", opacity=1.0):
+        x = [x0, x0+dx, x0+dx, x0, x0, x0+dx, x0+dx, x0]
+        y = [y0, y0, y0+dy, y0+dy, y0, y0, y0+dy, y0+dy]
+        z = [z0, z0, z0, z0, z0+dz, z0+dz, z0+dz, z0+dz]
+        return go.Mesh3d(
+            x=x, y=y, z=z,
+            i=[7, 0, 0, 0, 4, 4, 6, 6, 4, 0, 3, 2],
+            j=[3, 4, 1, 2, 5, 6, 5, 2, 0, 1, 6, 3],
+            k=[0, 7, 2, 3, 6, 7, 1, 1, 5, 5, 7, 6],
+            color=color, opacity=opacity, flatshading=True,
+            name=name, hovertext=hover or name, hoverinfo="text", showlegend=False,
+        )
+
+    def build_figure(self, color_by: str = "average") -> go.Figure:
+        """color_by: 'average' (test score), 'ses' (income band), or 'none'."""
+        traces = [
+            self._box(0, 0, -0.2, ROOM_W, ROOM_D, 0.2, "#cbb89d", "Floor"),
+            self._box(0, ROOM_D, 0, ROOM_W, 0.3, ROOM_H, "#e9e4da", "Front wall", opacity=0.35),
+            self._box(-0.3, 0, 0, 0.3, ROOM_D, ROOM_H, "#e9e4da", "Left wall", opacity=0.15),
+            self._box(8, ROOM_D - 0.1, 3, 14, 0.1, 4, "#f8f8f8", "Whiteboard"),
+            self._box(ROOM_W - 9, ROOM_D - 5, 0, 5, 2.5, 2.6, "#6b4f3a", "Teacher desk"),
+        ]
+
+        ses_colors = {"low": "#d9534f", "middle": "#f0ad4e", "high": "#5cb85c"}
+        for d in self.desks:
+            s = d.student
+            if s is None:
+                color, hover = "#bbbbbb", f"Desk {d.number}<br>(empty)"
+            else:
+                if color_by == "average":
+                    t = max(0, min(1, (s.scores.average - 55) / 40))   # 55→red, 95→green
+                    color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
+                elif color_by == "ses":
+                    color = ses_colors[s.ses.household_income_band]
+                else:
+                    color = "#4a7ab5"
+                hover = (f"<b>Desk {d.number} — {s.student_id}</b><br>"
+                         f"Avg score: {s.scores.average}<br>"
+                         f"Reading {s.scores.reading} · Math {s.scores.math}<br>"
+                         f"Science {s.scores.science} · Writing {s.scores.writing}<br>"
+                         f"Income band: {s.ses.household_income_band} · FRL: {s.ses.free_reduced_lunch}<br>"
+                         f"ELL: {s.ses.english_language_learner} · IEP: {s.profile.has_iep}<br>"
+                         f"Attendance: {s.profile.attendance_rate:.0%}")
+            # desktop + chair
+            traces.append(self._box(d.x - DESK_W/2, d.y - DESK_D/2, DESK_H - 0.15, DESK_W, DESK_D, 0.15,
+                                    color, f"Desk {d.number}", hover))
+            traces.append(self._box(d.x - 0.15, d.y - 0.15, 0, 0.3, 0.3, DESK_H - 0.15, "#555", "leg", hover))
+            traces.append(self._box(d.x - 0.7, d.y - DESK_D/2 - 1.3, 0, 1.4, 1.2, 1.4, "#3b5f8a",
+                                    f"Chair {d.number}", hover))
+
+        # floating ID labels above desks
+        traces.append(go.Scatter3d(
+            x=[d.x for d in self.desks], y=[d.y for d in self.desks], z=[DESK_H + 0.8] * len(self.desks),
+            mode="text", text=[d.student.student_id if d.student else f"#{d.number}" for d in self.desks],
+            textfont=dict(size=10, color="#222"), hoverinfo="skip", showlegend=False,
+        ))
+
+        fig = go.Figure(traces)
+        fig.update_layout(
+            title=f"Grade 5 Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by})",
+            scene=dict(
+                xaxis=dict(range=[-1, ROOM_W + 1], title="width (ft)"),
+                yaxis=dict(range=[-1, ROOM_D + 1], title="depth (ft)"),
+                zaxis=dict(range=[-0.5, ROOM_H], title="height (ft)"),
+                aspectmode="data",
+                camera=dict(eye=dict(x=-1.3, y=-1.6, z=1.1)),
+            ),
+            margin=dict(l=0, r=0, t=40, b=0),
+        )
+        return fig
