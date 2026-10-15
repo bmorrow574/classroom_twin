@@ -15,3 +15,5 @@ data/real/
 # Editors / OS
 .vscode/settings.json
 .DS_Store
+predictions.csv
+prediction_3d.html

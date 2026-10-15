@@ -79,8 +79,10 @@ class Classroom:
             name=name, hovertext=hover or name, hoverinfo="text", showlegend=False,
         )
 
-    def build_figure(self, color_by: str = "average") -> go.Figure:
-        """color_by: 'average' (test score), 'ses' (income band), or 'none'."""
+    def build_figure(self, color_by: str = "average", predictions=None, title_note: str = "") -> go.Figure:
+        """color_by: 'average' (test score), 'ses' (income band), 'prediction', or 'none'.
+        For 'prediction', pass a DataFrame from assignments.predict_class()."""
+        pred = {} if predictions is None else predictions.set_index("student_id").to_dict("index")
         traces = [
             self._box(0, 0, -0.2, ROOM_W, ROOM_D, 0.2, "#cbb89d", "Floor"),
             self._box(0, ROOM_D, 0, ROOM_W, 0.3, ROOM_H, "#e9e4da", "Front wall", opacity=0.35),
@@ -98,6 +100,9 @@ class Classroom:
                 if color_by == "average":
                     t = max(0, min(1, (s.scores.average - 55) / 40))   # 55→red, 95→green
                     color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
+                elif color_by == "prediction" and s.student_id in pred:
+                    t = max(0, min(1, pred[s.student_id]["expected_gain"] / 7))   # 0→red, 7+→green
+                    color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
                 elif color_by == "ses":
                     color = ses_colors[s.ses.household_income_band]
                 else:
@@ -109,6 +114,10 @@ class Classroom:
                          f"Income band: {s.ses.household_income_band} · FRL: {s.ses.free_reduced_lunch}<br>"
                          f"ELL: {s.ses.english_language_learner} · IEP: {s.profile.has_iep}<br>"
                          f"Attendance: {s.profile.attendance_rate:.0%}")
+                if s.student_id in pred:
+                    p = pred[s.student_id]
+                    hover += (f"<br><b>Predicted gain: +{p['expected_gain']}</b> "
+                              f"(completion {p['completion_prob']:.0%})<br>{p['why'].replace('; ', '<br>')}")
             # desktop + chair
             traces.append(self._box(d.x - DESK_W/2, d.y - DESK_D/2, DESK_H - 0.15, DESK_W, DESK_D, 0.15,
                                     color, f"Desk {d.number}", hover))
@@ -125,7 +134,7 @@ class Classroom:
 
         fig = go.Figure(traces)
         fig.update_layout(
-            title=f"Grade 5 Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by})",
+            title=f"Grade 5 Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by}){title_note}",
             scene=dict(
                 xaxis=dict(range=[-1, ROOM_W + 1], title="width (ft)"),
                 yaxis=dict(range=[-1, ROOM_D + 1], title="depth (ft)"),
