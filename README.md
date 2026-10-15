@@ -1,4 +1,4 @@
-# Grade 5 Classroom Digital Twin 
+# Grade 5 Classroom Digital Twin (SI Presidential Challenge)
 
 ## Setup
 ```
@@ -25,6 +25,14 @@ The model estimates, for each student, the expected score gain and the chance th
 - difficulty vs. the student's current level (zone of proximal development)
 - learning-style match, scaffolding, group work
 - barriers such as no home internet, reading load for ELL students, IEP without scaffolding
+
+Adults in the home lowers homework completion slightly for single-adult homes (homework only).
+
+### Demographics and fairness
+Each student also has race/ethnicity (federal NCES categories), gender, and number of adults in the home.
+Race and gender are **never used as prediction inputs**: a model that predicts lower gains because of a child's
+race or gender would build stereotypes into the twin. They are used only in `equity_report()` to check
+whether predicted outcomes differ across groups. With ~22 students many groups are tiny, so treat gaps as flags to investigate.
 
 Weights live in `MODEL_WEIGHTS` in `assignments.py`. They are starting assumptions to be calibrated with real classroom results.
 `prediction_3d.html` colors each desk by predicted gain; hover for the explanation.

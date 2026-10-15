@@ -30,7 +30,11 @@ MODEL_WEIGHTS = {
     "no_internet_penalty": 0.45,   # completion drop for homework needing internet
     "reading_load_penalty": 0.06,  # completion drop per reading-load level above 2 (ELL / weak readers)
     "iep_unscaffolded_penalty": 0.15,
+    "single_adult_homework_penalty": 0.05,   # less adult time for homework help (homework only)
 }
+
+# Columns used ONLY to audit fairness — never as prediction inputs.
+EQUITY_COLUMNS = ("race_ethnicity", "gender", "adults_in_home", "frl", "ell", "iep")
 
 
 @dataclass
@@ -105,6 +109,9 @@ def predict_student(student: Student, a: Assignment, w: dict = MODEL_WEIGHTS) ->
     if weak_reader and a.reading_load > 2:
         p -= w["reading_load_penalty"] * (a.reading_load - 2)
         factors.append("Heavy reading load for this student")
+    if a.homework and student.demographics and student.demographics.adults_in_home == 1:
+        p -= w["single_adult_homework_penalty"]
+        factors.append("One adult at home (less homework help time)")
     if student.profile.has_iep and not a.scaffolded:
         p -= w["iep_unscaffolded_penalty"]
         factors.append("IEP student without scaffolding")
@@ -124,6 +131,9 @@ def predict_class(students: list[Student], a: Assignment) -> pd.DataFrame:
             "expected_gain": pr.expected_gain, "completion_prob": pr.completion_probability,
             "difficulty_fit": pr.fit, "frl": s.ses.free_reduced_lunch,
             "ell": s.ses.english_language_learner, "iep": s.profile.has_iep,
+            "race_ethnicity": s.demographics.race_ethnicity if s.demographics else None,
+            "gender": s.demographics.gender if s.demographics else None,
+            "adults_in_home": s.demographics.adults_in_home if s.demographics else None,
             "why": "; ".join(pr.factors),
         })
     return pd.DataFrame(rows).sort_values("expected_gain").reset_index(drop=True)
@@ -141,6 +151,16 @@ def class_summary(df: pd.DataFrame, a: Assignment) -> dict:
         g = df[df[group]]
         summary[f"gain_{group}"] = round(g["expected_gain"].mean(), 2) if len(g) else None
     return summary
+
+
+def equity_report(df: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Predicted gain and completion by group. With ~22 students many groups are
+    tiny (n shown), so treat differences as flags to look into, not conclusions."""
+    return (df.groupby(column)
+              .agg(n=("student_id", "count"),
+                   mean_gain=("expected_gain", "mean"),
+                   mean_completion=("completion_prob", "mean"))
+              .round(2).sort_values("mean_gain"))
 
 
 def compare_assignments(students: list[Student], assignments: list[Assignment]) -> pd.DataFrame:

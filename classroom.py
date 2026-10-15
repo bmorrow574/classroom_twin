@@ -114,6 +114,10 @@ class Classroom:
                          f"Income band: {s.ses.household_income_band} · FRL: {s.ses.free_reduced_lunch}<br>"
                          f"ELL: {s.ses.english_language_learner} · IEP: {s.profile.has_iep}<br>"
                          f"Attendance: {s.profile.attendance_rate:.0%}")
+                if s.demographics:
+                    dm = s.demographics
+                    hover += (f"<br>{dm.race_ethnicity} · {dm.gender} · "
+                              f"{dm.adults_in_home} adult(s) at home")
                 if s.student_id in pred:
                     p = pred[s.student_id]
                     hover += (f"<br><b>Predicted gain: +{p['expected_gain']}</b> "

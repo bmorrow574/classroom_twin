@@ -12,7 +12,7 @@ Outputs:
 
 import pandas as pd
 
-from assignments import Assignment, compare_assignments, predict_class
+from assignments import Assignment, compare_assignments, equity_report, predict_class
 from classroom import Classroom
 from students import generate_class
 
@@ -52,6 +52,11 @@ def main():
     df = all_preds[0]
     print(f"\nSTUDENTS WHO NEED ATTENTION — '{first.name}' (lowest predicted gain)")
     print(df[["student_id", "expected_gain", "completion_prob", "why"]].head(5).to_string(index=False))
+
+    # --- Equity check: do predicted gains differ by group? ---
+    for col in ("race_ethnicity", "gender", "adults_in_home"):
+        print(f"\nEQUITY CHECK — '{first.name}' by {col}")
+        print(equity_report(df, col).to_string())
 
     room.build_figure(color_by="prediction", predictions=df,
                       title_note=f" — {first.name}").write_html("prediction_3d.html", include_plotlyjs="cdn")
