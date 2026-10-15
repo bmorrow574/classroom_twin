@@ -1,4 +1,4 @@
-# Grade 5 Classroom Digital Twin (SI Presidential Challenge)
+# Grade 5 Classroom Digital Twin 
 
 ## Setup
 ```
