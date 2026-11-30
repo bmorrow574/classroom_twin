@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from pathlib import Path
 
 import plotly.graph_objects as go
 
+import calibration as cal
 from students import Student
+
+
+class ChartMismatch(ValueError):
+    """The seating chart has none of the current student IDs (e.g. an old class)."""
 
 ROOM_W, ROOM_D, ROOM_H = 30.0, 32.0, 10.0   # width (x), depth (y), height (z)
 DESK_W, DESK_D, DESK_H = 2.0, 1.6, 2.3      # student desk size
@@ -29,9 +33,9 @@ class Desk:
 
 
 class Classroom:
-    def __init__(self, n_desks: int = 22, columns: int = 6):
-        if not 20 <= n_desks <= 22:
-            raise ValueError("This classroom is designed for 20-22 desks.")
+    def __init__(self, n_desks: int = 24, columns: int = 6):
+        if not 20 <= n_desks <= 30:
+            raise ValueError("This classroom is designed for 20-30 desks.")
         self.desks = self._layout_desks(n_desks, columns)
 
     # -- layout -----------------------------------------------------------
@@ -68,16 +72,16 @@ class Classroom:
         Only desk_number and student_id are read back; other columns are there to help decide."""
         with open(path, "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["desk_number", "student_id", "avg_score", "reading", "math",
-                        "ell", "iep", "learning_style", "engagement"])
+            w.writerow(["desk_number", "student_id", "avg_score", "math", "reading",
+                        "ell", "iep", "self_efficacy", "math_anxiety", "belonging"])
             for d in sorted(self.desks, key=lambda d: d.number):
                 s = d.student
                 if s is None:
                     w.writerow([d.number, "", "", "", "", "", "", "", ""])
                 else:
-                    w.writerow([d.number, s.student_id, s.scores.average, s.scores.reading, s.scores.math,
+                    w.writerow([d.number, s.student_id, s.scores.average, s.scores.math, s.scores.reading,
                                 s.ses.english_language_learner, s.profile.has_iep,
-                                s.profile.preferred_learning_style, s.profile.engagement_level])
+                                s.traits.self_efficacy, s.traits.math_anxiety, s.traits.belonging])
 
     def seat_from_chart(self, students: list[Student], path) -> None:
         """Seat students from a teacher-edited CSV (columns: desk_number, student_id).
@@ -88,6 +92,11 @@ class Classroom:
             d.student = None
         for s in students:
             s.desk_number = None
+
+        with open(path, newline="") as f:
+            chart_ids = {(r.get("student_id") or "").strip() for r in csv.DictReader(f)} - {""}
+        if chart_ids and not chart_ids & set(by_id):
+            raise ChartMismatch("The seating chart is for a different class.")
 
         placed = set()
         with open(path, newline="") as f:
@@ -158,7 +167,7 @@ class Classroom:
         if color_by == "average":
             scale = dict(cmin=55, cmax=95, title="Avg test<br>score")
         elif color_by == "prediction":
-            scale = dict(cmin=0, cmax=7, title="Predicted<br>gain (pts)")
+            scale = dict(cmin=0, cmax=3, title="Predicted<br>gain (pts)")
         else:
             scale = None
 
@@ -198,7 +207,7 @@ class Classroom:
                     t = max(0, min(1, (s.scores.average - 55) / 40))   # 55→red, 95→green
                     color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
                 elif color_by == "prediction" and s.student_id in pred:
-                    t = max(0, min(1, pred[s.student_id]["expected_gain"] / 7))   # 0→red, 7+→green
+                    t = max(0, min(1, pred[s.student_id]["expected_gain"] / 3))   # 0→red, 3+→green
                     color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
                 elif color_by == "ses":
                     color = ses_colors[s.ses.household_income_band]
@@ -210,15 +219,21 @@ class Classroom:
                          f"Science {s.scores.science} · Writing {s.scores.writing}<br>"
                          f"Income band: {s.ses.household_income_band} · FRL: {s.ses.free_reduced_lunch}<br>"
                          f"ELL: {s.ses.english_language_learner} · IEP: {s.profile.has_iep}<br>"
-                         f"Attendance: {s.profile.attendance_rate:.0%}")
+                         f"Attendance: {s.profile.attendance_rate:.0%}<br>"
+                         f"Confidence {s.traits.self_efficacy} · Math anxiety {s.traits.math_anxiety} · "
+                         f"Belonging {s.traits.belonging}<br>"
+                         f"Persistence {s.traits.persistence} · Help-seeking {s.traits.help_seeking}<br>"
+                         f"Misconceptions: {len(s.misconceptions)}")
                 if s.demographics:
                     dm = s.demographics
                     hover += (f"<br>{dm.race_ethnicity} · {dm.gender} · "
                               f"{dm.adults_in_home} adult(s) at home")
                 if s.student_id in pred:
                     p = pred[s.student_id]
-                    hover += (f"<br><b>Predicted gain: +{p['expected_gain']}</b> "
-                              f"(completion {p['completion_prob']:.0%})<br>{p['why'].replace('; ', '<br>')}")
+                    rng = (f" (range {p['gain_low']}-{p['gain_high']})" if "gain_low" in p else "")
+                    hover += (f"<br><b>Predicted gain: +{p['expected_gain']}{rng}</b><br>"
+                              f"Predicted correct: {p['pct_correct']:.0%} · completion {p['completion_prob']:.0%}"
+                              f"<br>{p['why'].replace('; ', '<br>')}")
             # desktop + chair
             traces.append(self._box(d.x - DESK_W/2, d.y - DESK_D/2, DESK_H - 0.15, DESK_W, DESK_D, 0.15,
                                     color, f"Desk {d.number}", hover))
@@ -237,7 +252,7 @@ class Classroom:
 
         fig = go.Figure(traces)
         fig.update_layout(
-            title=f"Grade 5 Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by}){title_note}",
+            title=f"{cal.GRADE_LABEL} Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by}){title_note}",
             scene=dict(
                 xaxis=dict(range=[-1, ROOM_W + 1], title="width (ft)"),
                 yaxis=dict(range=[-1, ROOM_D + 1], title="depth (ft)"),
