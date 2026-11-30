@@ -21,8 +21,10 @@ Accuracy rules built in:
      in reader_log.csv (used by validate.py to measure AI accuracy).
   7. AI sees ONLY the assignment. This file never loads any student data.
 
-Needs an Anthropic API key: put it in a file named api_key.txt in this folder
-(that file is never uploaded to GitHub), or set ANTHROPIC_API_KEY.
+Works with either AI service — whichever key you have:
+  Google Gemini:  put the key in gemini_api_key.txt  (or set GEMINI_API_KEY)
+  Anthropic:      put the key in api_key.txt         (or set ANTHROPIC_API_KEY)
+If both are present, Gemini is used. Key files are never uploaded to GitHub.
 """
 
 from __future__ import annotations
@@ -34,16 +36,22 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import calibration as cal
 from assignments import FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment
 
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-sonnet-5-5"                 # used with an Anthropic key
+# Gemini models to try, newest first. If Google retires one, the next is used.
+GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
+                 "gemini-3.5-flash", "gemini-2.5-flash"]
+RETRY_WAIT = [2, 5, 0]                       # seconds to wait before retrying a busy model
+LAST_MODEL = ""                              # the model that actually answered (recorded in the log)
 APPROVED_DIR = Path("assignments_approved")
 LOG_FILE = Path("reader_log.csv")
 LOG_COLUMNS = ["date", "file", "setting", "ai_read1", "ai_read2", "ai_answer",
-               "evidence", "status", "teacher_final"]
+               "evidence", "status", "teacher_final", "model"]
 
 DIFFICULTY_RUBRIC = {
     1: "Below grade level: a skill from earlier grades, one step (e.g., add integers, evaluate 3x when x = 2).",
@@ -89,19 +97,44 @@ class ReaderError(RuntimeError):
 
 
 def load_api_key() -> str:
-    """Returns the key, or "" if none is set up."""
+    """Anthropic key, or "" if none is set up."""
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key and Path("api_key.txt").exists():
         key = Path("api_key.txt").read_text().strip()
     return key
 
 
+def load_gemini_key() -> str:
+    """Google Gemini key, or "" if none is set up."""
+    key = (os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")).strip()
+    if not key and Path("gemini_api_key.txt").exists():
+        key = Path("gemini_api_key.txt").read_text().strip()
+    return key
+
+
+def which_ai() -> str:
+    """'gemini', 'anthropic', or '' if no key is set up."""
+    if load_gemini_key():
+        return "gemini"
+    if load_api_key():
+        return "anthropic"
+    return ""
+
+
 def make_ai_caller():
-    """Returns ask_ai(content_blocks) -> text. Kept separate so tests can swap in a fake AI."""
-    key = load_api_key()
-    if not key:
-        raise ReaderError("No API key found. Put your Anthropic API key in a file named api_key.txt "
-                          "in the classroom_twin folder.")
+    """Returns ask_ai(content_blocks) -> text. Kept separate so tests can swap in a fake AI.
+    content_blocks use one format for both services:
+      {"type": "text", "text": ...}  or  {"type": "image"/"document", "source": {"media_type", "data" (base64)}}"""
+    ai = which_ai()
+    if ai == "gemini":
+        return _gemini_caller(load_gemini_key())
+    if ai == "anthropic":
+        return _anthropic_caller(load_api_key())
+    raise ReaderError("No API key found. Paste your Gemini (or Anthropic) key in the app's sidebar, "
+                      "or put it in gemini_api_key.txt in the classroom_twin folder.")
+
+
+def _anthropic_caller(key: str):
     try:
         import anthropic
     except ImportError:
@@ -109,9 +142,63 @@ def make_ai_caller():
     client = anthropic.Anthropic(api_key=key)
 
     def ask_ai(content) -> str:
+        global LAST_MODEL
         msg = client.messages.create(model=MODEL, max_tokens=3000,
                                      messages=[{"role": "user", "content": content}])
+        LAST_MODEL = MODEL
         return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+    return ask_ai
+
+
+def _gemini_caller(key: str):
+    try:
+        from google import genai
+        from google.genai import errors, types
+    except ImportError:
+        raise ReaderError("The Gemini library is missing. Run:  pip install -r requirements.txt") from None
+    client = genai.Client(api_key=key)
+    working = {"model": None}
+
+    def to_parts(content):
+        parts = []
+        for block in content:
+            if block["type"] == "text":
+                parts.append(block["text"])
+            else:
+                src = block["source"]
+                parts.append(types.Part.from_bytes(data=base64.b64decode(src["data"]),
+                                                   mime_type=src["media_type"]))
+        return parts
+
+    def ask_ai(content) -> str:
+        global LAST_MODEL
+        parts = to_parts(content)
+        # Try the model that worked last time first, then the others, newest first.
+        order = ([working["model"]] if working["model"] else []) + \
+                [m for m in GEMINI_MODELS if m != working["model"]]
+        problems = []
+        for model in order:
+            for attempt in range(3):                      # busy models get two retries
+                try:
+                    reply = client.models.generate_content(model=model, contents=parts)
+                except errors.ClientError as e:
+                    code = getattr(e, "code", None)
+                    if code == 404:                       # model retired / not available to this key
+                        problems.append(f"{model}: not available")
+                        break
+                    if code == 429:                       # too many requests right now
+                        problems.append(f"{model}: rate limit")
+                        time.sleep(RETRY_WAIT[attempt])
+                        continue
+                    raise ReaderError(f"Gemini refused the key or request: {e}") from None
+                except errors.ServerError as e:           # 500/503: Google's side is busy
+                    problems.append(f"{model}: busy ({getattr(e, 'code', '')})")
+                    time.sleep(RETRY_WAIT[attempt])
+                    continue
+                working["model"] = LAST_MODEL = model
+                return reply.text or ""
+        raise ReaderError("Gemini is busy or unavailable right now — please try again in a few minutes. "
+                          "Details: " + "; ".join(problems[-4:]))
     return ask_ai
 
 
@@ -434,12 +521,13 @@ def save_result(file_name: str, result: dict, name: str | None, final: dict | No
     combined, stats, today = result["combined"], result["stats"], dt.date.today().isoformat()
     rows = [dict(date=today, file=file_name, setting=s, ai_read1=_fmt(r["read1"]),
                  ai_read2=_fmt(r["read2"]), ai_answer=_fmt(r["value"]), evidence=r["evidence"],
-                 status=r["status"], teacher_final=_fmt(final[s]) if final else "")
+                 status=r["status"], teacher_final=_fmt(final[s]) if final else "", model=LAST_MODEL)
             for s, r in combined.items()]
     rows.append(dict(date=today, file=file_name, setting="reading_load", ai_read1="", ai_read2="",
                      ai_answer=str(stats["reading_load"]), evidence=f"computed: {stats['word_count']} words, "
                      f"grade {stats['grade_level']}", status="COMPUTED",
-                     teacher_final=str(final.get("reading_load", stats["reading_load"])) if final else ""))
+                     teacher_final=str(final.get("reading_load", stats["reading_load"])) if final else "",
+                     model="(program)"))
     write_log(rows)
     if not final:
         return None

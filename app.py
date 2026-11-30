@@ -160,20 +160,29 @@ with st.sidebar:
     profile = st.selectbox("Kind of class", list(cal.CLASS_PROFILES),
                            format_func=lambda p: p.replace("_", "-").capitalize())
     n_students = st.slider("Number of students", 20, 30, samples.N_STUDENTS)
-    seed = st.number_input("Class number (change for a different random class)", 1, 9999, samples.SEED)
+    seed = st.number_input("Which made-up class", 1, 9999, samples.SEED,
+                           help="Each number creates a different set of made-up students with the "
+                                "same settings. Keep the same number to see the same students every "
+                                "time, so before/after comparisons are fair.")
     st.caption(f"{cal.GRADE_LABEL}. All students are synthetic (made up). No real student data is used.")
 
     st.divider()
     st.subheader("AI reader")
-    if reader.load_api_key() or "ask_ai" in st.session_state:
-        st.success("Ready")
+    ai = reader.which_ai()
+    if "ask_ai" in st.session_state:
+        st.success("Ready (test mode)")
+    elif ai:
+        st.success(f"Ready — using {'Google Gemini' if ai == 'gemini' else 'Anthropic Claude'}")
     else:
-        st.warning("Needs an Anthropic API key")
+        st.warning("Needs an API key")
+    with st.expander("Add or change API key", expanded=not ai):
+        service = st.radio("AI service", ["Google Gemini", "Anthropic Claude"], horizontal=True)
         key_in = st.text_input("Paste your API key", type="password")
         if st.button("Save key") and key_in.strip():
-            Path("api_key.txt").write_text(key_in.strip())
+            Path("gemini_api_key.txt" if service == "Google Gemini" else "api_key.txt").write_text(key_in.strip())
             st.rerun()
-        st.caption("Saved to api_key.txt on this computer only (never uploaded to GitHub).")
+        st.caption("Saved on this computer only (never uploaded to GitHub). "
+                   "If both keys are saved, Gemini is used.")
 
 # after saving, show the new assignment in both lists
 if "pending_select" in st.session_state:
