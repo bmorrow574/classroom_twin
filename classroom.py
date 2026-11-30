@@ -10,10 +10,8 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from os import path
 from pathlib import Path
 
-from numpy import empty
 import plotly.graph_objects as go
 
 from students import Student
@@ -65,69 +63,69 @@ class Classroom:
         for desk, s in zip(self.desks, students):
             desk.student, s.desk_number = s, desk.number
 
-        def save_seating_chart(self, path) -> None:
-            """Write the current seating to a CSV the teacher can edit.
-            Only desk_number and student_id are read back; other columns are there to help decide."""
-            with open(path, "w", newline="") as f:
-                w = csv.writer(f)
-                w.writerow(["desk_number", "student_id", "avg_score", "reading", "math",
+    def save_seating_chart(self, path) -> None:
+        """Write the current seating to a CSV the teacher can edit.
+        Only desk_number and student_id are read back; other columns are there to help decide."""
+        with open(path, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["desk_number", "student_id", "avg_score", "reading", "math",
                         "ell", "iep", "learning_style", "engagement"])
-                for d in sorted(self.desks, key=lambda d: d.number):
-                    s = d.student
-                    if s is None:
+            for d in sorted(self.desks, key=lambda d: d.number):
+                s = d.student
+                if s is None:
                     w.writerow([d.number, "", "", "", "", "", "", "", ""])
-                    else:
+                else:
                     w.writerow([d.number, s.student_id, s.scores.average, s.scores.reading, s.scores.math,
                                 s.ses.english_language_learner, s.profile.has_iep,
                                 s.profile.preferred_learning_style, s.profile.engagement_level])
 
-        def seat_from_chart(self, students: list[Student], path) -> None:
-            """Seat students from a teacher-edited CSV (columns: desk_number, student_id).
-            Anyone not placed in the chart is put at the remaining empty desks, with a warning."""
-            by_id = {s.student_id: s for s in students}
-            desks_by_num = {d.number: d for d in self.desks}
-            for d in self.desks:
-                d.student = None
-            for s in students:
-                s.desk_number = None
+    def seat_from_chart(self, students: list[Student], path) -> None:
+        """Seat students from a teacher-edited CSV (columns: desk_number, student_id).
+        Anyone not placed in the chart is put at the remaining empty desks, with a warning."""
+        by_id = {s.student_id: s for s in students}
+        desks_by_num = {d.number: d for d in self.desks}
+        for d in self.desks:
+            d.student = None
+        for s in students:
+            s.desk_number = None
 
-            placed = set()
-            with open(path, newline="") as f:
-                for line, row in enumerate(csv.DictReader(f), start=2):
-                    sid = (row.get("student_id") or "").strip()
-                    if not sid:
-                        continue
-                    num = int(row["desk_number"])
-                    if num not in desks_by_num:
-                        raise ValueError(f"Line {line}: desk {num} doesn't exist (desks are 1-{len(self.desks)}).")
-                    if sid not in by_id:
-                        raise ValueError(f"Line {line}: unknown student ID '{sid}'.")
-                    if sid in placed:
-                        raise ValueError(f"Line {line}: {sid} is assigned to more than one desk.")
-                    if desks_by_num[num].student is not None:
-                        raise ValueError(f"Line {line}: desk {num} already has {desks_by_num[num].student.student_id}.")
-                    desks_by_num[num].student = by_id[sid]
-                    by_id[sid].desk_number = num
-                    placed.add(sid)
+        placed = set()
+        with open(path, newline="") as f:
+            for line, row in enumerate(csv.DictReader(f), start=2):
+                sid = (row.get("student_id") or "").strip()
+                if not sid:
+                    continue
+                num = int(row["desk_number"])
+                if num not in desks_by_num:
+                    raise ValueError(f"Line {line}: desk {num} doesn't exist (desks are 1-{len(self.desks)}).")
+                if sid not in by_id:
+                    raise ValueError(f"Line {line}: unknown student ID '{sid}'.")
+                if sid in placed:
+                    raise ValueError(f"Line {line}: {sid} is assigned to more than one desk.")
+                if desks_by_num[num].student is not None:
+                    raise ValueError(f"Line {line}: desk {num} already has {desks_by_num[num].student.student_id}.")
+                desks_by_num[num].student = by_id[sid]
+                by_id[sid].desk_number = num
+                placed.add(sid)
 
-            leftovers = [s for s in students if s.student_id not in placed]
-            empty = [d for d in sorted(self.desks, key=lambda d: d.number) if d.student is None]
-            if len(leftovers) > len(empty):
-                raise ValueError("More unplaced students than empty desks.")
-            for s, d in zip(leftovers, empty):
-                d.student, s.desk_number = s, d.number
-            if leftovers:
-                print("Note: not in your chart, auto-seated:",
-                    ", ".join(f"{s.student_id}→desk {s.desk_number}" for s in leftovers))
+        leftovers = [s for s in students if s.student_id not in placed]
+        empty = [d for d in sorted(self.desks, key=lambda d: d.number) if d.student is None]
+        if len(leftovers) > len(empty):
+            raise ValueError("More unplaced students than empty desks.")
+        for s, d in zip(leftovers, empty):
+            d.student, s.desk_number = s, d.number
+        if leftovers:
+            print("Note: not in your chart, auto-seated:",
+                  ", ".join(f"{s.student_id}→desk {s.desk_number}" for s in leftovers))
 
-        def print_desk_map(self) -> None:
-            """Text map of the room as the teacher sees it from the front."""
-            print("\n            [ WHITEBOARD / TEACHER ]")
-            for y in sorted({d.y for d in self.desks}, reverse=True):
-                row = sorted((d for d in self.desks if d.y == y), key=lambda d: d.x)
-                print("  " + "  ".join(f"{d.number:>2}:{d.student.student_id if d.student else '------'}" for d in row))
-            print()
-    
+    def print_desk_map(self) -> None:
+        """Text map of the room as the teacher sees it from the front."""
+        print("\n            [ WHITEBOARD / TEACHER ]")
+        for y in sorted({d.y for d in self.desks}, reverse=True):
+            row = sorted((d for d in self.desks if d.y == y), key=lambda d: d.x)
+            print("  " + "  ".join(f"{d.number:>2}:{d.student.student_id if d.student else '------'}" for d in row))
+        print()
+
     def find_student(self, student_id: str) -> Student | None:
         return next((d.student for d in self.desks if d.student and d.student.student_id == student_id), None)
 
@@ -146,38 +144,38 @@ class Classroom:
             name=name, hovertext=hover or name, hoverinfo="text", showlegend=False,
         )
 
-        @staticmethod
-        def _legend_traces(color_by: str) -> list:
-            """Invisible traces that exist only to draw the key and color bar."""
-            def item(name, color, symbol="square"):
-                return go.Scatter3d(x=[None], y=[None], z=[None], mode="markers", name=name,
-                                    marker=dict(size=10, color=color, symbol=symbol), showlegend=True)
+    @staticmethod
+    def _legend_traces(color_by: str) -> list:
+        """Invisible traces that exist only to draw the key and color bar."""
+        def item(name, color, symbol="square"):
+            return go.Scatter3d(x=[None], y=[None], z=[None], mode="markers", name=name,
+                                marker=dict(size=10, color=color, symbol=symbol), showlegend=True)
 
-            items = [item("Chair", "#3b5f8a"), item("Teacher desk", "#6b4f3a"),
-                    item("Empty desk", "#bbbbbb")]
+        items = [item("Chair", "#3b5f8a"), item("Teacher desk", "#6b4f3a"),
+                 item("Empty desk", "#bbbbbb")]
 
-            red_green = [[0, "rgb(220,80,90)"], [1, "rgb(0,220,90)"]]
-            if color_by == "average":
-                scale = dict(cmin=55, cmax=95, title="Avg test<br>score")
-            elif color_by == "prediction":
-                scale = dict(cmin=0, cmax=7, title="Predicted<br>gain (pts)")
-            else:
-                scale = None
+        red_green = [[0, "rgb(220,80,90)"], [1, "rgb(0,220,90)"]]
+        if color_by == "average":
+            scale = dict(cmin=55, cmax=95, title="Avg test<br>score")
+        elif color_by == "prediction":
+            scale = dict(cmin=0, cmax=7, title="Predicted<br>gain (pts)")
+        else:
+            scale = None
 
-            if scale:   # gradient color bar on the right
-                items.append(go.Scatter3d(
-                    x=[None], y=[None], z=[None], mode="markers", showlegend=False, hoverinfo="skip",
-                    marker=dict(color=[scale["cmin"]], colorscale=red_green, cmin=scale["cmin"],
-                                cmax=scale["cmax"], showscale=True,
-                                colorbar=dict(title=scale["title"], thickness=18, len=0.6, x=0.98)),
-                ))
-            elif color_by == "ses":
-                items += [item("Desk: low income", "#d9534f"), item("Desk: middle income", "#f0ad4e"),
-                        item("Desk: high income", "#5cb85c")]
-            else:
-                items.append(item("Student desk", "#4a7ab5"))
-            return items
-        
+        if scale:   # gradient color bar on the right
+            items.append(go.Scatter3d(
+                x=[None], y=[None], z=[None], mode="markers", showlegend=False, hoverinfo="skip",
+                marker=dict(color=[scale["cmin"]], colorscale=red_green, cmin=scale["cmin"],
+                            cmax=scale["cmax"], showscale=True,
+                            colorbar=dict(title=scale["title"], thickness=18, len=0.6, x=0.98)),
+            ))
+        elif color_by == "ses":
+            items += [item("Desk: low income", "#d9534f"), item("Desk: middle income", "#f0ad4e"),
+                      item("Desk: high income", "#5cb85c")]
+        else:
+            items.append(item("Student desk", "#4a7ab5"))
+        return items
+
     def build_figure(self, color_by: str = "average", predictions=None, title_note: str = "") -> go.Figure:
         """color_by: 'average' (test score), 'ses' (income band), 'prediction', or 'none'.
         For 'prediction', pass a DataFrame from assignments.predict_class()."""
@@ -251,6 +249,5 @@ class Classroom:
             showlegend=True,
             legend=dict(title="Key", x=0.01, y=0.95, bgcolor="rgba(255,255,255,0.85)",
                         bordercolor="#999", borderwidth=1),
-        
         )
         return fig

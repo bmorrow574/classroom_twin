@@ -14,22 +14,7 @@ from dataclasses import dataclass, field, asdict
 # ---------------------------------------------------------------------------
 # Data model
 # ---------------------------------------------------------------------------
-RACE_CATEGORIES = (   # federal (NCES) reporting categories
-    "Hispanic/Latino", "White", "Black/African American", "Asian",
-    "Two or more races", "American Indian/Alaska Native", "Native Hawaiian/Pacific Islander",
-)
-# Roughly matches U.S. public-school enrollment shares; adjust to match your school.
-RACE_WEIGHTS = (0.29, 0.44, 0.15, 0.055, 0.05, 0.01, 0.005)
-GENDER_CATEGORIES = ("female", "male", "not reported")
 
-
-@dataclass
-class Demographics:
-    """Stored for equity analysis. Race and gender are NOT used as inputs to
-    predictions — they are used to check whether outcomes differ by group."""
-    race_ethnicity: str
-    gender: str
-    adults_in_home: int
 @dataclass
 class TestScores:
     """Scores on a 0-100 scale for core grade-5 subjects."""
@@ -87,7 +72,6 @@ class Student:
     scores: TestScores | None = None
     ses: SocioeconomicInfo | None = None
     profile: LearningProfile | None = None
-    demographics: Demographics | None = None
     demographics: Demographics | None = None
     notes: list[str] = field(default_factory=list)
 
