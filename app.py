@@ -7,6 +7,8 @@ Run:   streamlit run app.py
 2. Predictions           → every synthetic student: predicted % correct, chance of finishing,
                            expected gain with a range, and the reasons; 3D classroom; fairness check
 3. Change and re-test    → change the assignment and compare before vs. after
+4. Suggestions           → the twin tries every change you could make and tells you which
+                           ones it predicts will help this class most (recommender.py)
 
 All students are synthetic. The AI sees only the blank assignment you upload.
 Uses the same files as main.py — nothing here changes how predictions are made.
@@ -22,6 +24,7 @@ import streamlit as st
 import calibration as cal
 import main as samples
 import reader
+import recommender
 from assignments import (FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment, compare_versions,
                          equity_report, load_approved, predict_class)
 from classroom import ChartMismatch, Classroom
@@ -186,7 +189,8 @@ with st.sidebar:
 
 # after saving, show the new assignment in both lists
 if "pending_select" in st.session_state:
-    st.session_state["predict_choice"] = st.session_state["change_choice"] = st.session_state.pop("pending_select")
+    st.session_state["predict_choice"] = st.session_state["change_choice"] = \
+        st.session_state["suggest_choice"] = st.session_state.pop("pending_select")
 
 students = generate_class(n_students, seed=int(seed), profile=profile)
 room = build_room(students, n_students)
@@ -196,8 +200,8 @@ st.title("🏫 Classroom Digital Twin")
 st.caption("Test an assignment on a synthetic class before you teach it.")
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
-tab_upload, tab_predict, tab_change = st.tabs(
-    ["1 · Upload an assignment", "2 · Predictions", "3 · Change and re-test"])
+tab_upload, tab_predict, tab_change, tab_suggest = st.tabs(
+    ["1 · Upload an assignment", "2 · Predictions", "3 · Change and re-test", "4 · Suggestions"])
 
 # ---------------------------------------------------------------------------
 # Tab 1: upload and review
@@ -387,3 +391,87 @@ with tab_change:
             st.session_state["pending_select"] = revised.name
             st.session_state["flash"] = f"Saved “{revised.name}”. It now appears in the assignment lists."
             st.rerun()
+
+# ---------------------------------------------------------------------------
+# Tab 4: suggestions (recommender.py)
+# ---------------------------------------------------------------------------
+
+with tab_suggest:
+    st.markdown("The twin tries **every change you could make** to the assignment (and every combination "
+                "of up to three), runs the same prediction rules on the same students, and suggests the "
+                "changes predicted to help **this class** most.")
+    s_name = st.selectbox("Assignment", names, key="suggest_choice")
+    s_base = lib[s_name]
+    st.caption(describe(s_base))
+    goal = st.radio("What matters most?", list(recommender.GOALS), format_func=recommender.GOALS.get,
+                    key="suggest_goal")
+    run_key = (profile, n_students, int(seed), s_name, describe(s_base), goal)
+
+    if st.button("Find the best changes", type="primary"):
+        with st.spinner("Trying every change and re-testing each one 200 times…"):
+            st.session_state["suggestion"] = dict(key=run_key,
+                                                  rec=recommender.recommend(students, s_base, goal))
+
+    sug = st.session_state.get("suggestion")
+    if sug and sug["key"] == run_key:
+        rec, units = sug["rec"], sug["rec"]["units"]
+        if not rec["plan"]:
+            st.success("No change in the list is predicted to help this class. "
+                       "The assignment already fits these students well.")
+        else:
+            st.subheader("Suggested changes")
+            for i, p in enumerate(rec["plan"], 1):
+                st.markdown(f"**{i}. {p['change']}**  \n{p['why']}")
+
+            st.markdown(f"**{recommender.GOALS[goal]}:** {recommender.fmt(rec['base_score'], goal)} → "
+                        f"{recommender.fmt(rec['best_score'], goal)} {units} "
+                        f"({recommender.fmt(rec['best_score'] - rec['base_score'], goal, sign=True)})")
+            if rec["holds_up_ok"]:
+                st.success(f"Holds up: beats the original in {rec['holds_up']:.0%} of 200 re-tests "
+                           "with the model's assumed weights shifted up to ±40%.")
+            else:
+                st.warning(f"Uncertain: beats the original in only {rec['holds_up']:.0%} of 200 re-tests. "
+                           "The benefit depends on assumptions in calibration.py; use your judgment.")
+            for line in recommender.gap_sentences(rec):
+                st.markdown(f"- {line}")
+
+            before = predict_class(students, s_base)
+            after = predict_class(students, rec["best"])
+            st.markdown("**Suggested version vs. original** (all measures)")
+            summary_metrics(after, before)
+
+            with st.expander("Change for each student"):
+                _, per_s = compare_versions(students, s_base, rec["best"])
+                st.dataframe(pd.DataFrame({
+                    "Student": per_s["student_id"], "Gain before": per_s["gain_before"],
+                    "Gain after": per_s["gain_after"], "Change": per_s["change"],
+                    "Why (after)": per_s["why_after"]}), hide_index=True, width="stretch")
+
+            s_save = st.text_input("Name for the suggested version", value=f"{s_base.name} (suggested)",
+                                   key=f"sg_{reader._slug(s_name)}_name")
+            if st.button("Save suggested version"):
+                best = rec["best"]
+                best.name = s_save.strip() or best.name
+                reader.APPROVED_DIR.mkdir(exist_ok=True)
+                best.to_json(reader.APPROVED_DIR / f"{reader._slug(best.name)}.json")
+                st.session_state["pending_select"] = best.name
+                st.session_state["flash"] = (f"Saved “{best.name}”. Choose it in **3 · Change and re-test** "
+                                             "to fine-tune it.")
+                st.rerun()
+
+        with st.expander("Each change on its own"):
+            t = rec["singles"]
+            if len(t):
+                st.dataframe(pd.DataFrame({
+                    "Change": t["change"],
+                    f"Improvement ({units})": t["improvement"].round(2),
+                    "Holds up in re-tests": (t["holds_up"] * 100).round(0).astype(int).astype(str) + "%",
+                    "Why": t["why"]}), hide_index=True, width="stretch")
+            st.caption("Not tried on purpose: changing the skills (that changes what is taught) and switching "
+                       "to multiple choice (guessing would raise “percent correct” without real learning).")
+
+        st.caption("These suggestions come from the twin's fixed rules, which rest on assumptions "
+                   "(calibration.py), not from real students. Learning is assumed to peak when a student gets "
+                   "about 70% right. Treat suggestions as ideas to check with your own judgment.")
+    elif sug:
+        st.info("Settings changed — press **Find the best changes** again.")

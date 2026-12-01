@@ -1,6 +1,6 @@
 # Validation report — Grade 9 Algebra 1 classroom twin
 
-Generated 2026-11-30. No student data was used: all students are synthetic, and the only real data are public, aggregate test results and blank assignments.
+Generated 2026-12-01. No student data was used: all students are synthetic, and the only real data are public, aggregate test results and blank assignments.
 
 ## 1. Realistic synthetic students
 

@@ -27,6 +27,13 @@ Your browser opens the app. To stop it, click in the terminal and press **Contro
   who need attention first, a table of every student with reasons, a fairness check, and details for one student.
 - **3 · Change and re-test:** turn on scaffolding, add worked examples, change the difficulty, and so on.
   Predictions update immediately next to the original, and you can save the changed version.
+- **4 · Suggestions:** choose an assignment and what matters most (highest average gain, most students gaining
+  at least 1 point, or the 5 students who need attention first), then click **Find the best changes**. The twin
+  tries every change you could make, and every combination of up to three, on the same students, and suggests the
+  best ones, each with the reason and how many students it affects. A suggestion "holds up" only if it still beats
+  the original in at least 80% of 200 re-tests with the assumed weights shifted ±40%. It also shows whether the
+  changes narrow or widen gaps for free/reduced lunch, English learners, and students with an IEP.
+  **Save suggested version** adds it to the lists so you can fine-tune it in tab 3.
 
 The terminal programs below still work and do the same things.
 
@@ -66,6 +73,7 @@ python3 validate.py
 | `reader.py` | **AI assignment reader**: reads a blank assignment, proposes settings with quoted evidence, checks them, and the teacher approves |
 | `validate.py` | Evidence report: realistic students, NAEP test, AI accuracy, fairness |
 | `classroom.py` | 3D room, desks (20–30), seating chart, hover details |
+| `recommender.py` | **Suggestions** (new in 2.4): tries every change to an assignment and ranks them for one class; `python3 recommender.py` prints suggestions for the built-in sample |
 | `main.py` | Runs everything; settings at the top (class type, number of students) |
 | `validation/naep_items.csv` | You fill this in (see "NAEP test") |
 | `validation/teacher_ratings.csv` | You fill this in (see "AI reader test") |
