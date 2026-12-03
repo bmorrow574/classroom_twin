@@ -12,6 +12,9 @@ Outputs (open the .html files in a browser):
   predictions.csv              per-student predictions for every assignment
   revision_comparison.csv      before/after change for each student
   seating_chart.csv            edit this to choose seats (created on first run)
+
+Version 3: the class-level equity check shows support groups (FRL, ELL, IEP);
+race and gender are audited on 10,000 synthetic students in validate.py.
 """
 
 from pathlib import Path
@@ -111,8 +114,8 @@ def main():
     print(pd.DataFrame(rows).rename(columns={"assignment": "class_profile"})
           [["class_profile", "pct_correct", "mean_gain", "gain_range", "completion"]].to_string(index=False))
 
-    # --- Fairness check ---
-    for col in ("race_ethnicity", "gender", "frl"):
+    # --- Fairness check (support groups; race and gender are audited on 10,000 students in validate.py) ---
+    for col in ("frl", "ell", "iep"):
         print(f"\nEQUITY CHECK — '{ORIGINAL.name}' by {col}  (small groups: flags, not conclusions)")
         print(equity_report(df, col).to_string())
 

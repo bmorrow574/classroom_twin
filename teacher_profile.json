@@ -1,0 +1,70 @@
+{
+  "setup": {},
+  "choices": [
+    {
+      "date": "2026-12-02T19:59:07",
+      "assignment": "Algebra_I_Linear_Graphing_Worksheet",
+      "decisions": [
+        {
+          "setting": "difficulty",
+          "change": "Make the problems one level easier (difficulty 4 \u2192 3)",
+          "accepted": true
+        },
+        {
+          "setting": "feedback",
+          "change": "Give immediate feedback (auto-check or check each answer in class)",
+          "accepted": true
+        },
+        {
+          "setting": "scaffolded",
+          "change": "Add scaffolding (hints, break problems into smaller steps)",
+          "accepted": false
+        },
+        {
+          "setting": "feedback",
+          "change": "Provide an answer key at the end",
+          "accepted": false
+        },
+        {
+          "setting": "misconception:intercept_mixup",
+          "change": "Add a problem that confronts the misconception \u201cConfuses the x- and y-intercepts\u201d",
+          "accepted": false
+        },
+        {
+          "setting": "worked_examples",
+          "change": "Add a worked example before the problems",
+          "accepted": true
+        },
+        {
+          "setting": "steps",
+          "change": "Shorten the problems (steps 3 \u2192 2)",
+          "accepted": false
+        },
+        {
+          "setting": "misconception:slope_run_over_rise",
+          "change": "Add a problem that confronts the misconception \u201cComputes slope as run over rise\u201d",
+          "accepted": false
+        },
+        {
+          "setting": "vocab_load",
+          "change": "Define the technical terms (word bank or glossary; vocabulary 3 \u2192 2)",
+          "accepted": false
+        }
+      ],
+      "note": ""
+    },
+    {
+      "date": "2026-12-03T07:46:24",
+      "assignment": "Algebra_I_Linear_Graphing_Worksheet (2)",
+      "decisions": [
+        {
+          "setting": "difficulty",
+          "change": "Make the problems one level easier (difficulty 3 \u2192 2)",
+          "accepted": true
+        }
+      ],
+      "note": ""
+    }
+  ],
+  "skipped_setup": false
+}

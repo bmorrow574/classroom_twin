@@ -1,0 +1,18 @@
+{
+  "key": "math",
+  "label": "Algebra 1",
+  "score_from": {
+    "math": 1.0
+  },
+  "skill_layer": true,
+  "math_is_the_subject": true,
+  "difficulty_rubric": {
+    "1": "Below grade level: a skill from earlier grades, one step (e.g., add integers, evaluate 3x when x = 2).",
+    "2": "Basic grade-level procedure, one or two steps, modeled directly (e.g., solve x + 5 = 12 or 2x = 10).",
+    "3": "Standard grade-level, multi-step procedure (e.g., solve 3(x - 2) = 2x + 4; slope from two points).",
+    "4": "Application: non-routine or word problems that require setting up the model or combining two or more skills (e.g., write and solve a system from a word problem).",
+    "5": "Advanced/extension: proof or justification, open-ended modeling, or content beyond Algebra 1."
+  },
+  "vocab_examples": "slope, intercept, coefficient, variable, system, inequality",
+  "notes": "The only pack with a skill-by-skill layer and misconceptions (calibration.py SKILLS, MISCONCEPTIONS)."
+}

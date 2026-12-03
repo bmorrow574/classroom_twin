@@ -1,25 +1,30 @@
 """
 reader.py — AI assignment reader.
 
-A teacher gives it a BLANK assignment (PDF, screenshot, or .txt). AI proposes
-each setting with an exact quote from the assignment as evidence. The program
-checks every answer, and the teacher approves or corrects each one before the
-twin uses it.
+A teacher picks their subject and gives it a BLANK assignment (PDF, screenshot,
+or .txt). The AI reads it twice and proposes every setting with an exact quote
+from the assignment as evidence. The program checks every answer and fills in
+the settings AUTOMATICALLY. The teacher sees a one-line summary ("AI read this
+as ...") and may fix anything, but never has to rate the assignment.
 
 Run:
     python3 reader.py my_assignment.pdf
-    python3 reader.py worksheet1.pdf worksheet2.png --ai-only   (record AI answers, no review)
+    python3 reader.py design_brief.pdf --subject engineering
+    python3 reader.py worksheet1.pdf worksheet2.png --ai-only   (record AI answers only)
 
 Accuracy rules built in:
-  1. Written rubric for every setting; AI must pick from the allowed values.
+  1. Written rubric for every setting (from the subject pack); AI must pick from the allowed values.
   2. Every answer needs an exact quote, or it becomes "unknown" (no guessing).
      Yes/no features may be answered "not on the page".
   3. The program checks that each quote really appears in the assignment.
-  4. AI reads the assignment twice; disagreements are flagged.
+  4. AI reads the assignment twice; disagreements are flagged in the summary.
   5. Reading load is computed by the program, not the AI.
-  6. The teacher has the final say; AI answers and teacher answers are both logged
-     in reader_log.csv (used by validate.py to measure AI accuracy).
-  7. AI sees ONLY the assignment. This file never loads any student data.
+  6. Settings the AI could not support with a quote get a stated default and are flagged.
+  7. AI answers and any teacher fixes are logged in reader_log.csv.
+  8. AI sees ONLY the assignment. This file never loads any student data.
+
+Version 3: no approval form. Subject comes from the teacher, not the AI.
+New settings: technical vocabulary (vocab_load) and, outside math, math demand.
 
 Works with either AI service — whichever key you have:
   Google Gemini:  put the key in gemini_api_key.txt  (or set GEMINI_API_KEY)
@@ -40,6 +45,7 @@ import time
 from pathlib import Path
 
 import calibration as cal
+import subjects
 from assignments import FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment
 
 MODEL = "claude-sonnet-5-5"                 # used with an Anthropic key
@@ -50,17 +56,16 @@ RETRY_WAIT = [2, 5, 0]                       # seconds to wait before retrying a
 LAST_MODEL = ""                              # the model that actually answered (recorded in the log)
 APPROVED_DIR = Path("assignments_approved")
 LOG_FILE = Path("reader_log.csv")
-LOG_COLUMNS = ["date", "file", "setting", "ai_read1", "ai_read2", "ai_answer",
-               "evidence", "status", "teacher_final", "model"]
+LOG_COLUMNS = ["date", "file", "subject", "setting", "ai_read1", "ai_read2", "ai_answer",
+               "evidence", "status", "teacher_final", "teacher_changed", "model"]
 
-DIFFICULTY_RUBRIC = {
-    1: "Below grade level: a skill from earlier grades, one step (e.g., add integers, evaluate 3x when x = 2).",
-    2: "Basic grade-level procedure, one or two steps, modeled directly (e.g., solve x + 5 = 12 or 2x = 10).",
-    3: "Standard grade-level, multi-step procedure (e.g., solve 3(x - 2) = 2x + 4; slope from two points).",
-    4: "Application: non-routine or word problems that require setting up the model or combining two or more skills "
-       "(e.g., write and solve a system from a word problem).",
-    5: "Advanced/extension: proof or justification, open-ended modeling, or content beyond Algebra 1.",
-}
+DIFFICULTY_RUBRIC = {int(k): v for k, v in subjects.pack("math")["difficulty_rubric"].items()}  # Algebra 1
+
+
+def difficulty_rubric(subject: str) -> dict[int, str]:
+    return {int(k): v for k, v in subjects.pack(subject)["difficulty_rubric"].items()}
+
+
 STEPS_RUBRIC = {
     1: "Each problem is a single step.",
     2: "Two steps per problem.",
@@ -69,23 +74,63 @@ STEPS_RUBRIC = {
     5: "An extended, multi-part task or project.",
 }
 
+VOCAB_RUBRIC = {
+    1: "Everyday words only.",
+    2: "A few subject terms, each explained or very common.",
+    3: "Several technical terms used without explanation.",
+    4: "Many technical terms; understanding the task depends on them.",
+    5: "Dense technical language throughout.",
+}
+MATH_DEMAND_RUBRIC = {
+    1: "No math.",
+    2: "Simple arithmetic or reading one number from a table.",
+    3: "Several calculations, a formula, or reading a graph.",
+    4: "Algebra, unit conversions, or multi-step calculations are central to the task.",
+    5: "The task is mostly mathematical (heavy calculation, modeling, or analysis).",
+}
+
 # setting: (allowed values, may be answered "not on the page"?)
-SETTINGS = {
-    "subject":         (list(SUBJECTS), False),
-    "skills":          (list(cal.SKILLS), False),           # list setting
+ALL_SETTINGS = {
+    "skills":          (list(cal.SKILLS), False),           # list setting, math only
     "difficulty":      ([1, 2, 3, 4, 5], False),
     "steps":           ([1, 2, 3, 4, 5], False),
+    "vocab_load":      ([1, 2, 3, 4, 5], True),             # "not on the page" = everyday words (1)
+    "math_demand":     ([1, 2, 3, 4, 5], True),             # non-math only; absent = 1
     "scaffolded":      ([True, False], True),
     "worked_examples": ([True, False], True),
     "feedback":        (list(FEEDBACK), True),
     "group_work":      ([True, False], True),
     "item_type":       (list(ITEM_TYPES), False),
-    "targets_misconceptions": (list(cal.MISCONCEPTIONS), True),  # list setting
+    "targets_misconceptions": (list(cal.MISCONCEPTIONS), True),  # list setting, math only
 }
+SETTINGS = ALL_SETTINGS     # name used before version 3
 LIST_SETTINGS = {"skills", "targets_misconceptions"}
 ABSENT_VALUE = {"scaffolded": False, "worked_examples": False, "feedback": "none",
-                "group_work": False, "targets_misconceptions": []}
+                "group_work": False, "targets_misconceptions": [], "vocab_load": 1, "math_demand": 1}
+# Used only when the AI gave no verified answer; always flagged so the teacher sees it.
+FALLBACK = {"difficulty": 3, "steps": 2, "item_type": "open", "skills": []}
 NOT_ON_PAGE = "NOT_ON_PAGE"
+LABELS = {
+    "subject": "Subject", "skills": "Skills practiced", "difficulty": "Difficulty",
+    "steps": "Steps per problem", "vocab_load": "Technical vocabulary", "math_demand": "Math demand",
+    "scaffolded": "Scaffolding (hints, chunked steps)", "worked_examples": "Worked examples",
+    "feedback": "Feedback to students", "group_work": "Group or partner work", "item_type": "Question type",
+    "targets_misconceptions": "Misconceptions it addresses", "reading_load": "Reading load",
+    "homework": "Homework", "requires_internet": "Needs internet",
+}
+
+
+def settings_for(subject: str) -> list[str]:
+    """The settings the AI rates for this subject."""
+    pk = subjects.pack(subject)
+    out = []
+    for s in ALL_SETTINGS:
+        if s in LIST_SETTINGS and not pk["skill_layer"]:
+            continue
+        if s == "math_demand" and pk["math_is_the_subject"]:
+            continue
+        out.append(s)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -261,55 +306,61 @@ def reading_stats(text: str) -> dict:
 # Asking the AI and checking its answers
 # ---------------------------------------------------------------------------
 
-def build_prompt(text: str) -> str:
-    skills = "\n".join(f"  {k}: {v[0]}" for k, v in cal.SKILLS.items())
-    misc = "\n".join(f"  {k}: {v[1]} (skill: {v[0]})" for k, v in cal.MISCONCEPTIONS.items())
-    diff = "\n".join(f"  {k}: {v}" for k, v in DIFFICULTY_RUBRIC.items())
+def build_prompt(text: str, subject: str = "math") -> str:
+    pk = subjects.pack(subject)
+    wanted = settings_for(subject)
+    diff = "\n".join(f"  {k}: {v}" for k, v in difficulty_rubric(subject).items())
     steps = "\n".join(f"  {k}: {v}" for k, v in STEPS_RUBRIC.items())
-    return f"""You are rating a blank student assignment for a teacher. Use ONLY the assignment text below.
+    vocab = "\n".join(f"  {k}: {v}" for k, v in VOCAB_RUBRIC.items())
+    parts = [f"""You are rating a blank student assignment for a teacher. Subject: {pk['label']}.
+Use ONLY the assignment text below.
 
 RULES
 - Pick values only from the allowed lists.
 - For every answer give "evidence": an EXACT quote copied character-for-character from the assignment (short, 3-25 words).
 - If the assignment does not show the answer, set "value" to "unknown" and evidence to "".
-- For scaffolded, worked_examples, feedback, group_work and targets_misconceptions only: if the feature is
-  simply absent from the page, use evidence "{NOT_ON_PAGE}" with value false / "none" / [].
+- For vocab_load, math_demand, scaffolded, worked_examples, feedback, group_work and targets_misconceptions only:
+  if the feature is simply absent from the page, use evidence "{NOT_ON_PAGE}" with value 1 / false / "none" / [].
 - "confidence" is "high", "medium", or "low".
 
-SETTINGS
-subject: one of {list(SUBJECTS)}. Quote text that shows the subject.
-skills: one or more of these Algebra 1 skills, each with its own quote of a task that uses it:
-{skills}
-difficulty (1-5), judged from the hardest typical problem, quote that problem:
-{diff}
-steps (1-5), quote a representative problem:
-{steps}
-scaffolded: true only if the page gives hints, chunked sub-steps, guiding questions, or sentence starters.
+SETTINGS"""]
+    shape = {}
+    if "skills" in wanted:
+        skills = "\n".join(f"  {k}: {v[0]}" for k, v in cal.SKILLS.items())
+        parts.append(f"skills: one or more of these Algebra 1 skills, each with its own quote of a task that uses it:\n{skills}")
+        shape["skills"] = '[{"value": "...", "evidence": "..."}]'
+    parts.append(f"difficulty (1-5), judged from the hardest typical problem, quote that problem:\n{diff}")
+    parts.append(f"steps (1-5), quote a representative problem:\n{steps}")
+    parts.append(f"vocab_load (1-5): technical vocabulary a student must know (examples for this subject: "
+                 f"{pk['vocab_examples']}). Quote the hardest technical phrase:\n{vocab}")
+    shape.update(difficulty='{"value": 3, "evidence": "...", "confidence": "..."}',
+                 steps='{"value": 2, "evidence": "...", "confidence": "..."}',
+                 vocab_load='{"value": 2, "evidence": "...", "confidence": "..."}')
+    if "math_demand" in wanted:
+        md = "\n".join(f"  {k}: {v}" for k, v in MATH_DEMAND_RUBRIC.items())
+        parts.append(f"math_demand (1-5): how much math the task needs. Quote the most mathematical part:\n{md}")
+        shape["math_demand"] = '{"value": 1, "evidence": "...", "confidence": "..."}'
+    parts.append("""scaffolded: true only if the page gives hints, chunked sub-steps, guiding questions, or sentence starters.
 worked_examples: true only if the page shows a fully solved example.
 feedback: "immediate" if students are told answers are checked right away (e.g., online auto-check);
           "end" if an answer key or self-check is provided at the end; "none" if neither.
 group_work: true only if the page says to work with a partner or group.
-item_type: "mc" if the problems are multiple choice, otherwise "open".
-targets_misconceptions: misconceptions the assignment explicitly works on (e.g., asks students to find
-  the error in a worked example showing that mistake). Each needs its own quote. Allowed ids:
-{misc}
-
-Reply with JSON only, in exactly this shape:
-{{"subject": {{"value": "...", "evidence": "...", "confidence": "..."}},
- "skills": [{{"value": "...", "evidence": "..."}}],
- "difficulty": {{"value": 3, "evidence": "...", "confidence": "..."}},
- "steps": {{"value": 2, "evidence": "...", "confidence": "..."}},
- "scaffolded": {{"value": false, "evidence": "...", "confidence": "..."}},
- "worked_examples": {{"value": false, "evidence": "...", "confidence": "..."}},
- "feedback": {{"value": "none", "evidence": "...", "confidence": "..."}},
- "group_work": {{"value": false, "evidence": "...", "confidence": "..."}},
- "item_type": {{"value": "open", "evidence": "...", "confidence": "..."}},
- "targets_misconceptions": [{{"value": "...", "evidence": "..."}}]}}
-
-ASSIGNMENT
-<<<
-{text}
->>>"""
+item_type: "mc" if the problems are multiple choice, otherwise "open".""")
+    shape.update(scaffolded='{"value": false, "evidence": "...", "confidence": "..."}',
+                 worked_examples='{"value": false, "evidence": "...", "confidence": "..."}',
+                 feedback='{"value": "none", "evidence": "...", "confidence": "..."}',
+                 group_work='{"value": false, "evidence": "...", "confidence": "..."}',
+                 item_type='{"value": "open", "evidence": "...", "confidence": "..."}')
+    if "targets_misconceptions" in wanted:
+        misc = "\n".join(f"  {k}: {v[1]} (skill: {v[0]})" for k, v in cal.MISCONCEPTIONS.items())
+        parts.append(f"targets_misconceptions: misconceptions the assignment explicitly works on (e.g., asks students "
+                     f"to find the error in a worked example showing that mistake). Each needs its own quote. "
+                     f"Allowed ids:\n{misc}")
+        shape["targets_misconceptions"] = '[{"value": "...", "evidence": "..."}]'
+    body = ",\n ".join(f'"{k}": {shape[k]}' for k in wanted)
+    parts.append("Reply with JSON only, in exactly this shape:\n{" + body + "}")
+    parts.append(f"ASSIGNMENT\n<<<\n{text}\n>>>")
+    return "\n\n".join(parts)
 
 
 def _norm(s: str) -> str:
@@ -336,7 +387,7 @@ def parse_json(reply: str) -> dict:
 
 
 def _coerce(setting: str, value):
-    allowed, _ = SETTINGS[setting]
+    allowed, _ = ALL_SETTINGS[setting]
     if isinstance(value, str) and allowed and isinstance(allowed[0], bool):
         value = {"true": True, "false": False, "yes": True, "no": False}.get(value.strip().lower(), value)
     if isinstance(value, str) and allowed and isinstance(allowed[0], int) and value.strip().isdigit():
@@ -348,7 +399,7 @@ def check_one(setting: str, item, text: str):
     """Returns (value or None, evidence, problem or "")."""
     if not isinstance(item, dict):
         return None, "", "no answer"
-    allowed, absent_ok = SETTINGS[setting]
+    allowed, absent_ok = ALL_SETTINGS[setting]
     value, evidence = _coerce(setting, item.get("value")), str(item.get("evidence") or "")
     if value == "unknown":
         return None, "", "AI said unknown"
@@ -363,14 +414,14 @@ def check_one(setting: str, item, text: str):
     return value, evidence, ""
 
 
-def check_read(reply: dict, text: str) -> dict:
+def check_read(reply: dict, text: str, subject: str = "math") -> dict:
     """Check every setting in one AI read. Returns {setting: (value, evidence, problems)}."""
     out = {}
-    for setting in SETTINGS:
+    for setting in settings_for(subject):
         raw = reply.get(setting)
         if setting in LIST_SETTINGS:
             if raw in (None, []):
-                ok_empty = SETTINGS[setting][1]
+                ok_empty = ALL_SETTINGS[setting][1]
                 out[setting] = ([] if ok_empty else None, "(not on the page)" if ok_empty else "",
                                 [] if ok_empty else ["no answer"])
                 continue
@@ -400,7 +451,7 @@ def check_read(reply: dict, text: str) -> dict:
 def combine_reads(r1: dict, r2: dict) -> dict:
     """Merge two checked reads. Returns {setting: dict(value, evidence, status, note, read1, read2)}."""
     result = {}
-    for s in SETTINGS:
+    for s in r1:
         (v1, e1, p1), (v2, e2, p2) = r1[s], r2[s]
         notes = []
         if v1 is not None and v2 is not None:
@@ -430,139 +481,216 @@ def _fmt(v) -> str:
     return str(v)
 
 
-def _parse_teacher(setting: str, typed: str):
-    allowed, _ = SETTINGS[setting]
-    typed = typed.strip()
-    if setting in LIST_SETTINGS:
-        if typed.lower() in ("none", "-", "0"):
-            vals = []
-        else:
-            vals = [x.strip() for x in typed.split(",") if x.strip()]
-        bad = [x for x in vals if x not in allowed]
-        if bad or (setting == "skills" and not vals):
-            raise ValueError(f"use names from: {', '.join(map(str, allowed))}")
-        return sorted(set(vals))
-    v = _coerce(setting, typed)
-    if v not in allowed:
-        raise ValueError(f"allowed: {', '.join(_fmt(a) for a in allowed)}")
-    return v
-
-
-def _ask_yes_no(question: str, ask) -> bool:
-    while True:
-        a = ask(f"{question} (y/n): ").strip().lower()
-        if a in ("y", "yes", "n", "no"):
-            return a.startswith("y")
-        print("  Please type y or n.")
-
-
-def teacher_review(name: str, combined: dict, stats: dict, ask=input) -> dict:
-    """Show each setting; Enter accepts, typing replaces. Returns final values."""
-    print(f"\n=== Review: {name} ===")
-    print(f"Reading load (computed by the program): {stats['reading_load']}  "
-          f"({stats['word_count']} words, reading grade ≈ {stats['grade_level']})")
-    print("Press Enter to accept a setting, or type the correct value.\n")
-    final = {}
-    for s, r in combined.items():
-        flag = "  ** CHECK **" if r["status"] == "CHECK" else ""
-        print(f"[{s}] AI: {_fmt(r['value'])}{flag}")
-        print(f"    evidence: {r['evidence'] or '-'}")
-        if r["note"]:
-            print(f"    note: {r['note']}")
-        allowed = SETTINGS[s][0]
-        print(f"    allowed: {', '.join(_fmt(a) for a in allowed)}"
-              + ("  (comma-separated, or 'none')" if s in LIST_SETTINGS else ""))
-        while True:
-            typed = ask("    your answer: ")
-            if not typed.strip():
-                if r["value"] is None:
-                    print("    The AI had no verified answer — please type one.")
-                    continue
-                final[s] = r["value"]
-                break
-            try:
-                final[s] = _parse_teacher(s, typed)
-                break
-            except ValueError as e:
-                print(f"    Not understood — {e}")
-    final["homework"] = _ask_yes_no("Is this done as homework (outside class)?", ask)
-    final["requires_internet"] = _ask_yes_no("Does it need internet access?", ask)
-    return final
-
-
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "assignment"
 
 
 def write_log(rows: list[dict]) -> None:
+    """Append rows. If the log was made by an older version (different columns),
+    rewrite it once with the new columns so old rows are kept."""
+    if LOG_FILE.exists():
+        with open(LOG_FILE, newline="") as f:
+            reader_ = csv.DictReader(f)
+            old_cols = reader_.fieldnames or []
+            old_rows = list(reader_) if old_cols != LOG_COLUMNS else None
+        if old_rows is not None:
+            with open(LOG_FILE, "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=LOG_COLUMNS, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(old_rows)
     new = not LOG_FILE.exists()
     with open(LOG_FILE, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=LOG_COLUMNS)
+        w = csv.DictWriter(f, fieldnames=LOG_COLUMNS, extrasaction="ignore")
         if new:
             w.writeheader()
         w.writerows(rows)
 
 
-def analyze(path: Path, ask_ai) -> dict:
-    """Steps 1-5: get the text, compute reading load, two AI reads, check everything.
-    Returns dict(text, how, stats, combined)."""
+def analyze(path: Path, ask_ai, subject: str = "math") -> dict:
+    """Get the text, compute reading load, read twice with AI, check everything.
+    Returns dict(text, how, stats, subject, combined)."""
+    subject = subjects.canonical(subject)
     text, how = get_text(path, ask_ai)
     if len(text.split()) < 5:
         raise ReaderError(f"{path.name}: almost no text found.")
+    return analyze_text(text, how, ask_ai, subject)
+
+
+def analyze_text(text: str, how: str, ask_ai, subject: str = "math") -> dict:
     stats = reading_stats(text)
-    prompt = build_prompt(text)
-    reads = [check_read(parse_json(ask_ai([{"type": "text", "text": prompt}])), text) for _ in range(2)]
-    return dict(text=text, how=how, stats=stats, combined=combine_reads(*reads))
+    prompt = build_prompt(text, subject)
+    reads = [check_read(parse_json(ask_ai([{"type": "text", "text": prompt}])), text, subject)
+             for _ in range(2)]
+    return dict(text=text, how=how, stats=stats, subject=subject, combined=combine_reads(*reads))
 
 
-def save_result(file_name: str, result: dict, name: str | None, final: dict | None) -> Assignment | None:
-    """Log AI answers (and the teacher's final answers, if reviewed). If reviewed, save the
-    approved assignment to assignments_approved/ and return it."""
+def auto_settings(result: dict) -> tuple[dict, list[str]]:
+    """Fill every setting automatically. Returns (settings, flags).
+    A setting without a verified answer gets a stated default and a flag."""
+    final, flags = {"subject": result["subject"]}, []
+    for s, r in result["combined"].items():
+        v = r["value"]
+        if v is None:
+            v = ABSENT_VALUE.get(s, FALLBACK.get(s))
+            what = "no skills" if s == "skills" else _nice(s, v)
+            flags.append(f"{LABELS[s]}: the AI could not back an answer with a quote, so it is set to "
+                         f"{what}. Please check.")
+        elif r["status"] == "CHECK":
+            flags.append(f"{LABELS[s]}: {_nice(s, v)} ({_nice_note(r['note'])}).")
+        final[s] = v
+    if subjects.pack(result["subject"])["skill_layer"] and not final.get("skills"):
+        if not any(f.startswith(LABELS["skills"]) for f in flags):
+            flags.append(f"{LABELS['skills']}: none found. Please pick at least one.")
+    final["reading_load"] = result["stats"]["reading_load"]
+    final.setdefault("homework", False)
+    final.setdefault("requires_internet", False)
+    return final, flags
+
+
+def _nice(setting: str, v) -> str:
+    if setting == "skills" and isinstance(v, list):
+        return ", ".join(cal.SKILLS[k][0] for k in v) or "none"
+    if setting == "targets_misconceptions" and isinstance(v, list):
+        return ", ".join(cal.MISCONCEPTIONS[k][1] for k in v) or "none"
+    return _fmt(v)
+
+
+def _nice_note(note: str) -> str:
+    for k, (name, _) in cal.SKILLS.items():
+        note = note.replace(k + ":", name + ":")
+    return note.replace("quote NOT found in assignment (rejected)", "its quote is not in the assignment, so it was dropped")
+
+
+def summary_line(final: dict) -> str:
+    """One line: 'Algebra 1 · Solving linear equations · difficulty 3 of 5 · ...'"""
+    parts = [subjects.label(final["subject"])]
+    if final.get("skills"):
+        parts.append(", ".join(cal.SKILLS[k][0] for k in final["skills"]))
+    parts += [f"difficulty {final['difficulty']} of 5", f"{final['steps']} step(s) per problem",
+              f"reading load {final['reading_load']}", f"technical vocabulary {final.get('vocab_load', 1)}"]
+    if "math_demand" in final and not subjects.pack(final["subject"])["math_is_the_subject"]:
+        parts.append(f"math demand {final['math_demand']}")
+    parts.append("multiple choice" if final.get("item_type") == "mc" else "open response")
+    for k, word in (("scaffolded", "scaffolded"), ("worked_examples", "worked examples"),
+                    ("group_work", "group work"), ("homework", "homework"), ("requires_internet", "needs internet")):
+        if final.get(k):
+            parts.append(word)
+    if final.get("feedback", "none") != "none":
+        parts.append(f"feedback: {final['feedback']}")
+    if final.get("targets_misconceptions"):
+        parts.append(f"targets {len(final['targets_misconceptions'])} misconception(s)")
+    return " · ".join(parts)
+
+
+def save_result(file_name: str, result: dict, name: str | None, final: dict | None,
+                ai_final: dict | None = None) -> Assignment | None:
+    """Log the AI's answers and the final settings. final=None logs only (--ai-only).
+    ai_final: the automatic settings before any teacher fix (to record what the teacher changed)."""
     combined, stats, today = result["combined"], result["stats"], dt.date.today().isoformat()
-    rows = [dict(date=today, file=file_name, setting=s, ai_read1=_fmt(r["read1"]),
-                 ai_read2=_fmt(r["read2"]), ai_answer=_fmt(r["value"]), evidence=r["evidence"],
-                 status=r["status"], teacher_final=_fmt(final[s]) if final else "", model=LAST_MODEL)
-            for s, r in combined.items()]
-    rows.append(dict(date=today, file=file_name, setting="reading_load", ai_read1="", ai_read2="",
-                     ai_answer=str(stats["reading_load"]), evidence=f"computed: {stats['word_count']} words, "
-                     f"grade {stats['grade_level']}", status="COMPUTED",
-                     teacher_final=str(final.get("reading_load", stats["reading_load"])) if final else "",
-                     model="(program)"))
+    ai_final = ai_final or final or {}
+    rows = []
+    for s, r in combined.items():
+        changed = bool(final) and _fmt(final.get(s)) != _fmt(ai_final.get(s))
+        rows.append(dict(date=today, file=file_name, subject=result["subject"], setting=s,
+                         ai_read1=_fmt(r["read1"]), ai_read2=_fmt(r["read2"]), ai_answer=_fmt(r["value"]),
+                         evidence=r["evidence"], status=r["status"],
+                         teacher_final=_fmt(final[s]) if final else "",
+                         teacher_changed=("yes" if changed else "no") if final else "", model=LAST_MODEL))
+    rl_final = str(final.get("reading_load", stats["reading_load"])) if final else ""
+    rows.append(dict(date=today, file=file_name, subject=result["subject"], setting="reading_load",
+                     ai_read1="", ai_read2="", ai_answer=str(stats["reading_load"]),
+                     evidence=f"computed: {stats['word_count']} words, grade {stats['grade_level']}",
+                     status="COMPUTED", teacher_final=rl_final,
+                     teacher_changed=("yes" if final and rl_final != str(stats["reading_load"]) else "no")
+                     if final else "", model="(program)"))
     write_log(rows)
     if not final:
         return None
-    values = {k: v for k, v in final.items() if k != "reading_load"}
-    a = Assignment(name=name, reading_load=int(final.get("reading_load", stats["reading_load"])), **values)
+    a = Assignment(name=name, **{k: v for k, v in final.items()})
     APPROVED_DIR.mkdir(exist_ok=True)
     a.to_json(APPROVED_DIR / f"{_slug(name)}.json")
     (APPROVED_DIR / f"{_slug(name)}.source.txt").write_text(result["text"])
     return a
 
 
-def read_assignment(path: Path, ask_ai, review: bool = True, ask=input) -> Assignment | None:
-    """Terminal version: analyze, then review question by question."""
-    result = analyze(path, ask_ai)
-    combined = result["combined"]
-    print(f"\n{path.name}: read via {result['how']}. "
-          f"{sum(r['status'] == 'CHECK' for r in combined.values())} setting(s) flagged for checking.")
-    if not review:
+def unique_name(name: str) -> str:
+    """'Worksheet' → 'Worksheet (2)' if a saved assignment already uses that name."""
+    base, n = name, 2
+    while (APPROVED_DIR / f"{_slug(name)}.json").exists():
+        name, n = f"{base} ({n})", n + 1
+    return name
+
+
+def apply_fix(old_name: str, new_name: str, file_name: str, result: dict, ai_final: dict,
+              new_final: dict) -> Assignment:
+    """Save the teacher's optional fix: rewrite the saved assignment and log what changed."""
+    a = Assignment(name=new_name, **new_final)               # raises ValueError if a value is not allowed
+    old_slug, new_slug = _slug(old_name), _slug(new_name)
+    if new_slug != old_slug:
+        if (APPROVED_DIR / f"{new_slug}.json").exists():
+            raise ValueError(f"An assignment named “{new_name}” already exists.")
+        for ext in (".source.txt", ".key.txt"):
+            src = APPROVED_DIR / f"{old_slug}{ext}"
+            if src.exists():
+                src.rename(APPROVED_DIR / f"{new_slug}{ext}")
+        (APPROVED_DIR / f"{old_slug}.json").unlink(missing_ok=True)
+    a.to_json(APPROVED_DIR / f"{new_slug}.json")
+    today = dt.date.today().isoformat()
+    rows = [dict(date=today, file=file_name, subject=result["subject"], setting=k, ai_read1="", ai_read2="",
+                 ai_answer=_fmt(ai_final.get(k)), evidence="", status="FIXED", teacher_final=_fmt(v),
+                 teacher_changed="yes", model="(teacher)")
+            for k, v in new_final.items() if _fmt(v) != _fmt(ai_final.get(k))]
+    if rows:
+        write_log(rows)
+    return a
+
+
+def save_key_text(a_name: str, text: str) -> None:
+    APPROVED_DIR.mkdir(exist_ok=True)
+    (APPROVED_DIR / f"{_slug(a_name)}.key.txt").write_text(text)
+
+
+def key_text(a_name: str) -> str | None:
+    p = APPROVED_DIR / f"{_slug(a_name)}.key.txt"
+    return p.read_text() if p.exists() else None
+
+
+def source_text(a_name: str) -> str | None:
+    """The text the AI read for a saved assignment (None for built-in samples)."""
+    p = APPROVED_DIR / f"{_slug(a_name)}.source.txt"
+    return p.read_text() if p.exists() else None
+
+
+def read_assignment(path: Path, ask_ai, subject: str = "math", save: bool = True) -> Assignment | None:
+    """Terminal version: read, fill settings automatically, print the summary."""
+    result = analyze(path, ask_ai, subject)
+    final, flags = auto_settings(result)
+    print(f"\n{path.name}: read via {result['how']}.")
+    print("AI read this as: " + summary_line(final))
+    for f in flags:
+        print("  check: " + f)
+    if not save:
         save_result(path.name, result, None, None)
-        print(f"AI answers saved to {LOG_FILE} (no teacher review).")
+        print(f"AI answers saved to {LOG_FILE} (not added to the assignment list).")
         return None
-    name = ask(f"Assignment name [{path.stem}]: ").strip() or path.stem
-    final = teacher_review(name, combined, result["stats"], ask)
-    a = save_result(path.name, result, name, final)
-    print(f"\nApproved and saved: {APPROVED_DIR / (_slug(name) + '.json')}\n"
-          f"Run  python3 main.py  to see predictions for it.")
+    a = save_result(path.name, result, path.stem, final)
+    print(f"Saved: {APPROVED_DIR / (_slug(path.stem) + '.json')}. To fix a setting, use tab 1 in the app.")
     return a
 
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     ai_only = "--ai-only" in args
+    subject = "math"
+    if "--subject" in args:
+        i = args.index("--subject")
+        subject = args[i + 1] if i + 1 < len(args) else ""
+        del args[i:i + 2]
+        if subjects.canonical(subject) not in SUBJECTS:
+            sys.exit(f"--subject must be one of: {', '.join(SUBJECTS)}")
     files = [Path(a) for a in args if a != "--ai-only"]
     if not files:
-        sys.exit("Usage: python3 reader.py ASSIGNMENT_FILE [more files] [--ai-only]")
+        sys.exit("Usage: python3 reader.py ASSIGNMENT_FILE [more files] [--subject NAME] [--ai-only]")
     missing = [f for f in files if not f.exists()]
     if missing:
         sys.exit("File not found: " + ", ".join(map(str, missing)))
@@ -570,7 +698,7 @@ def main(argv=None):
         ask_ai = make_ai_caller()
         for f in files:
             try:
-                read_assignment(f, ask_ai, review=not ai_only)
+                read_assignment(f, ask_ai, subject, save=not ai_only)
             except ReaderError as e:
                 print(f"Skipped: {e}")
     except ReaderError as e:

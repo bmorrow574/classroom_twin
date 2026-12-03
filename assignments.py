@@ -10,6 +10,10 @@ The model is RULE-BASED and explainable: every prediction lists its reasons.
 All weights live in calibration.py.
 
 Race and gender are never inputs. They are used only in equity_report().
+
+Version 3: any subject (subject packs in subject_packs/), two general settings —
+technical vocabulary (vocab_load) and math demand (math_demand) — and gain peaks
+at about 80% correct (Rosenshine, 2012) instead of 70%.
 """
 
 from __future__ import annotations
@@ -23,9 +27,9 @@ from pathlib import Path
 import pandas as pd
 
 import calibration as cal
+import subjects
 from students import Student
-
-SUBJECTS = ("math", "reading", "science", "writing")
+from subjects import SUBJECTS
 FEEDBACK = ("none", "end", "immediate")
 ITEM_TYPES = ("open", "mc")
 
@@ -33,8 +37,8 @@ ITEM_TYPES = ("open", "mc")
 @dataclass
 class Assignment:
     name: str
-    subject: str = "math"                 # one of SUBJECTS
-    skills: list[str] = field(default_factory=list)          # from calibration.SKILLS
+    subject: str = "math"                 # a subject pack key (subjects.SUBJECTS)
+    skills: list[str] = field(default_factory=list)          # from calibration.SKILLS (math only)
     difficulty: int = 3                   # 1-5, see DIFFICULTY_RUBRIC in reader.py
     reading_load: int = 2                 # 1 (little text) - 5 (text heavy)
     steps: int = 2                        # 1 (one step) - 5 (long multi-step)
@@ -46,18 +50,23 @@ class Assignment:
     requires_internet: bool = False
     targets_misconceptions: list[str] = field(default_factory=list)
     item_type: str = "open"               # "mc" adds a guessing floor
+    vocab_load: int = 1                   # 1 (everyday words) - 5 (dense technical vocabulary)
+    math_demand: int = 1                  # non-math subjects: 1 (no math) - 5 (heavy math). Ignored for math.
 
     def __post_init__(self):
         problems = []
+        self.subject = subjects.canonical(self.subject)
         if self.subject not in SUBJECTS:
             problems.append(f"subject must be one of {SUBJECTS}")
+        elif not subjects.pack(self.subject)["skill_layer"] and (self.skills or self.targets_misconceptions):
+            problems.append("skills and misconceptions are only used for math (Algebra 1)")
         bad = [s for s in self.skills if s not in cal.SKILLS]
         if bad:
             problems.append(f"unknown skills {bad}; allowed: {list(cal.SKILLS)}")
         bad = [m for m in self.targets_misconceptions if m not in cal.MISCONCEPTIONS]
         if bad:
             problems.append(f"unknown misconceptions {bad}")
-        for name in ("difficulty", "reading_load", "steps"):
+        for name in ("difficulty", "reading_load", "steps", "vocab_load", "math_demand"):
             if not 1 <= int(getattr(self, name)) <= 5:
                 problems.append(f"{name} must be 1-5")
         if self.feedback not in FEEDBACK:
@@ -102,13 +111,16 @@ def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
     misconceptions, or learner traits. validate.py compares the two."""
     t, factors = s.traits, []
     weak_reader = s.ses.english_language_learner or s.scores.reading < 65
+    is_math = subjects.pack(a.subject)["math_is_the_subject"]
+    math_load = a.difficulty if is_math else a.math_demand      # how much math the task asks for
+    math_share = 1.0 if is_math else (a.math_demand - 1) / 4     # 0 = no math, 1 = all math
 
     # ---------- 1. chance of answering correctly ----------
     if use_traits and a.skills:
         mastery = sum(s.knowledge[k] for k in a.skills) / len(a.skills)
         ability = _logit(mastery)
     else:
-        score = getattr(s.scores, a.subject)
+        score = subjects.subject_score(s.scores, a.subject)
         ability = (score - 72) / 12 * 1.2
         mastery = _sigmoid(ability)
     task = (a.difficulty - 3.5) * w["difficulty_step"]   # level 3 ≈ 60% for an average student
@@ -116,10 +128,11 @@ def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
     adj = 0.0
 
     if use_traits:
-        if a.difficulty >= 3 and t.math_anxiety > 3 and a.subject == "math":
+        if math_load >= 3 and t.math_anxiety > 3:
             adj -= w["anxiety_on_hard_tasks"] * (t.math_anxiety - 3) / 2
-            factors.append("Math anxiety on a demanding task")
-        adj += w["self_efficacy"] * (t.self_efficacy - 3) / 2
+            factors.append("Math anxiety on a demanding task" if is_math
+                           else "Math anxiety on a math-heavy task")
+        adj += w["self_efficacy"] * (t.self_efficacy - 3) / 2 * math_share
         held = [m for m in s.misconceptions if cal.MISCONCEPTIONS[m][0] in a.skills]
         if held:
             adj -= w["misconception_hit"] * len(held)
@@ -137,6 +150,12 @@ def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
     if weak_reader and a.reading_load > 2:
         adj -= w["reading_load_weak"] * (a.reading_load - 2)
         factors.append("Heavy reading load for this student")
+    if weak_reader and a.vocab_load > 2:
+        adj -= w["vocab_load_weak"] * (a.vocab_load - 2)
+        factors.append("Hard technical vocabulary for this student")
+    if not is_math and a.math_demand > 2 and s.scores.math < 65:
+        adj -= w["math_demand_weak"] * (a.math_demand - 2)
+        factors.append("Math-heavy task for a student who struggles in math")
     if a.scaffolded and gap < 0:
         adj += w["scaffold_stretch"]
         factors.append("Scaffolding supports a stretch task")
@@ -206,7 +225,7 @@ def predict_class(students: list[Student], a: Assignment, use_traits: bool = Tru
         pr = predict_student(s, a, use_traits=use_traits)
         row = {
             "student_id": s.student_id, "desk": s.desk_number,
-            f"current_{a.subject}": getattr(s.scores, a.subject),
+            "current_score": subjects.subject_score(s.scores, a.subject),
             "pct_correct": pr.pct_correct, "completion_prob": pr.completion,
             "expected_gain": pr.expected_gain,
         }

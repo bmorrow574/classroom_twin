@@ -8,11 +8,17 @@ predictions. Each value says where it comes from:
   [ASSUMPTION]  a starting guess. The direction is supported by research
                 (cited in README), but the exact size is ours to test.
   [EDIT ME]     should be changed to describe your own school or class.
+  [SOURCE]      the number itself comes from a published source (see WEIGHT_SOURCES).
+
+Version 3: the success-rate target is 80% (Rosenshine, 2012) instead of 70%,
+every prediction weight has an entry in WEIGHT_SOURCES saying whether its
+number has a source, and three weights were added for the general (any-subject)
+layer: technical vocabulary and math demand.
 
 If you change a number, rerun:  python3 main.py   and   python3 validate.py
 """
 
-GRADE_LABEL = "Grade 9 Algebra 1"
+GRADE_LABEL = "Grade 9"           # the course name comes from the subject pack (subject_packs/)
 ID_PREFIX = "S9"          # student IDs look like S9-0001
 AGES = (14, 14, 15, 15)   # picked at random for each student
 
@@ -99,9 +105,11 @@ UNCERTAINTY_DRAWS = 200   # how many times the model reruns to build the range
 MODEL_WEIGHTS = {
     # --- chance of answering correctly (log-odds scale) ---
     "difficulty_step":        0.90,  # each rubric level (1-5) makes the task this much harder
-    "anxiety_on_hard_tasks":  0.30,  # high math anxiety lowers success on difficulty 3+
-    "self_efficacy":          0.20,  # confidence raises success a little
+    "anxiety_on_hard_tasks":  0.30,  # high math anxiety lowers success when the MATH load is 3+
+    "self_efficacy":          0.20,  # math confidence raises success (scaled by how much math the task has)
     "reading_load_weak":      0.25,  # per reading-load level above 2, for weak readers / ELL
+    "vocab_load_weak":        0.20,  # per technical-vocabulary level above 2, for weak readers / ELL
+    "math_demand_weak":       0.20,  # non-math subjects: per math-demand level above 2, math score < 65
     "misconception_hit":      0.35,  # per misconception the student holds in the assignment's skills
     "scaffold_stretch":       0.40,  # hints/chunked steps help when the task is above the student
     "worked_examples_low":    0.30,  # worked examples help students who have not learned the skill
@@ -118,7 +126,7 @@ MODEL_WEIGHTS = {
 
     # --- learning gain ---
     "max_effect_sd":          0.25,  # best case for ONE well-matched assignment, in SD
-    "best_success_rate":      0.70,  # gain peaks when the student gets ~70% right
+    "best_success_rate":      0.80,  # gain peaks when the student gets ~80% right  [SOURCE: Rosenshine 2012]
     "fit_width":              0.25,  # how quickly gain falls off away from that peak
     "feedback_immediate":     0.30,  # +30% gain with immediate feedback
     "feedback_end":           0.10,  # +10% with feedback at the end
@@ -126,6 +134,36 @@ MODEL_WEIGHTS = {
     "worked_examples_gain":   0.15,  # +15% for low-mastery students
     "persistence_gain":       0.10,  # persistence 1 → -10%, 5 → +10%
 }
+
+# Where each number comes from. "SOURCE" means a published source gives the
+# number (or a value it rounds to). "ASSUMPTION" means research supports the
+# DIRECTION (cited where known) but no source gives the size — the number is
+# ours, it is varied ±40% in every prediction, and it should be described as an
+# assumption in the paper. Nothing here was made up to look like a source.
+ROSENSHINE = ("Rosenshine (2012), Principles of Instruction, American Educator 36(1):12-39 — "
+              "recommends an optimal success rate of about 80%")
+HATTIE = ("Hattie & Timperley (2007), Review of Educational Research 77(1):81-112; Wisniewski, Zierer & "
+          "Hattie (2020), Frontiers in Psychology 10:3087 (feedback d = 0.48, heterogeneous)")
+KALYUGA = "Kalyuga, Ayres, Chandler & Sweller (2003), Educational Psychologist 38(1):23-31 (expertise reversal)"
+WEIGHT_SOURCES = {
+    "best_success_rate":     ("SOURCE", ROSENSHINE),
+    "feedback_immediate":    ("ASSUMPTION", "Direction: " + HATTIE + ". No source gives +30%; evidence on "
+                                            "immediate vs. delayed feedback is mixed."),
+    "feedback_end":          ("ASSUMPTION", "Direction: " + HATTIE + ". No source gives +10%."),
+    "worked_examples_low":   ("ASSUMPTION", "Shape (helps novices, not experts): " + KALYUGA + ". Size is ours."),
+    "worked_examples_gain":  ("ASSUMPTION", "Shape: " + KALYUGA + ". Size is ours."),
+    "anxiety_on_hard_tasks": ("ASSUMPTION", "Direction: math anxiety goes with lower math performance "
+                                            "(OECD PISA 2022). Size is ours."),
+    "max_effect_sd":         ("ASSUMPTION", "No source found for the 0.25 SD (2.5-point) ceiling for one "
+                                            "assignment. Candidates to check: published effect-size benchmarks."),
+    "mc_guessing":           ("SOURCE", "Arithmetic: 1 in 4 chance of guessing right with 4 options."),
+}
+# Every weight without an entry above is an [ASSUMPTION] with no source for its size.
+for _k in MODEL_WEIGHTS:
+    WEIGHT_SOURCES.setdefault(_k, ("ASSUMPTION", "No source found for this number; direction from the "
+                                                 "research cited in README. Varied ±40% in every prediction."))
+UNCERTAINTY_SOURCE = ("ASSUMPTION", "No source found for ±40%. Candidate to check: confidence intervals "
+                                    "from meta-analyses.")
 
 # Columns used ONLY to audit fairness — never prediction inputs.
 EQUITY_COLUMNS = ("race_ethnicity", "gender", "adults_in_home", "frl", "ell", "iep")

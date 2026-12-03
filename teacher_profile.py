@@ -1,0 +1,152 @@
+"""
+teacher_profile.py — Learn what THIS teacher prefers.  (New in version 3.)
+
+Two sources, both optional:
+  1. Setup: 10 short practice lessons (about 1 minute each, skippable). Each shows
+     a synthetic class, an assignment, and the twin's suggested changes. The
+     teacher answers "Agree" or "I'd change it" (which changes to drop or add,
+     and an optional note).
+  2. Everyday use: in tab 4, which suggested changes the teacher ticks or unticks.
+
+How it is used — and how it is NOT used:
+  * It never changes a prediction. The rules in assignments.py stay the same.
+  * The app shows, next to each suggestion, how often this teacher accepted that
+    kind of change before.
+  * The teacher's notes and clear habits ("usually drops group work") are given to
+    the AI as examples when it rewrites an assignment. This is "examples in the
+    prompt", not retraining the AI.
+
+Caution: the system copies the teacher's judgment. A new teacher's choices may
+not yet be well calibrated, so preferences are shown, never applied silently.
+
+Stored in teacher_profile.json on this computer (no student data in it).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+
+from assignments import Assignment
+
+PROFILE_FILE = Path("teacher_profile.json")
+HABIT_MIN = 3          # a "habit" needs at least this many decisions about one kind of change
+HABIT_SHARE = 0.75     # ...and the same answer at least this often
+
+# 10 practice situations: (title, assignment, class profile, seed). Mixed subjects on purpose.
+SETUP_LESSONS = [
+    ("Equations, typical class", Assignment("Equations worksheet", skills=["linear_equations"], difficulty=3,
+                                            steps=3), "typical", 101),
+    ("Equations, high-need class", Assignment("Equations worksheet", skills=["linear_equations"], difficulty=3,
+                                              steps=3), "high_need", 102),
+    ("Graphing homework online", Assignment("Graphing lines online homework", skills=["graphing_lines"],
+                                            difficulty=3, steps=2, homework=True, requires_internet=True),
+     "typical", 103),
+    ("Systems word problems", Assignment("Systems word problems", skills=["systems", "linear_equations"],
+                                         difficulty=4, reading_load=4, steps=4, group_work=True), "typical", 104),
+    ("Integer warm-up, advanced class", Assignment("Integer warm-up", skills=["integers"], difficulty=1, steps=1),
+     "advanced", 105),
+    ("Exponents practice", Assignment("Exponents practice", skills=["exponents"], difficulty=3, steps=2,
+                                      vocab_load=2), "high_need", 106),
+    ("Engineering: bridge load lab", Assignment("Bridge load lab", subject="engineering", difficulty=3, steps=4,
+                                                reading_load=3, vocab_load=4, math_demand=4), "typical", 107),
+    ("Computer science: loops", Assignment("Loops practice", subject="computer_science", difficulty=3, steps=3,
+                                           vocab_load=4, math_demand=3), "typical", 108),
+    ("History: primary sources", Assignment("Primary source analysis", subject="history", difficulty=4, steps=3,
+                                            reading_load=4, vocab_load=4), "high_need", 109),
+    ("Science: lab report", Assignment("Lab report", subject="science", difficulty=3, steps=4, reading_load=3,
+                                       vocab_load=3, math_demand=3, homework=True), "typical", 110),
+]
+
+
+def load() -> dict:
+    if PROFILE_FILE.exists():
+        try:
+            d = json.loads(PROFILE_FILE.read_text())
+            d.setdefault("setup", {})
+            d.setdefault("choices", [])
+            d.setdefault("skipped_setup", False)
+            return d
+        except json.JSONDecodeError:
+            pass
+    return {"setup": {}, "choices": [], "skipped_setup": False}
+
+
+def save(profile: dict) -> None:
+    PROFILE_FILE.write_text(json.dumps(profile, indent=2))
+
+
+def _decision(offered: list[dict], chosen_labels: list[str], extra: list[dict]) -> list[dict]:
+    """offered/extra: [{change, setting}] → [{setting, change, accepted}]"""
+    out = [dict(setting=o["setting"], change=o["change"], accepted=o["change"] in chosen_labels) for o in offered]
+    out += [dict(setting=o["setting"], change=o["change"], accepted=True) for o in extra
+            if o["change"] not in {x["change"] for x in offered}]
+    return out
+
+
+def record_setup(profile: dict, lesson: int, offered: list[dict], kept: list[str], added: list[dict],
+                 note: str = "") -> dict:
+    profile["setup"][str(lesson)] = dict(date=dt.date.today().isoformat(),
+                                         decisions=_decision(offered, kept, added), note=note.strip())
+    save(profile)
+    return profile
+
+
+def record_choice(profile: dict, assignment: str, offered: list[dict], chosen: list[str], added: list[dict],
+                  note: str = "") -> dict:
+    profile["choices"].append(dict(date=dt.datetime.now().isoformat(timespec="seconds"), assignment=assignment,
+                                   decisions=_decision(offered, chosen, added), note=note.strip()))
+    profile["choices"] = profile["choices"][-200:]
+    save(profile)
+    return profile
+
+
+def _all_decisions(profile: dict) -> list[dict]:
+    out = [d for les in profile["setup"].values() for d in les["decisions"]]
+    return out + [d for c in profile["choices"] for d in c["decisions"]]
+
+
+def kind(setting: str) -> str:
+    """Group related settings: all misconception changes count as one kind."""
+    return "misconception" if setting.startswith("misconception:") else setting
+
+
+KIND_NAMES = {"scaffolded": "scaffolding", "worked_examples": "worked examples", "feedback": "feedback changes",
+              "misconception": "misconception problems", "difficulty": "difficulty changes",
+              "steps": "shorter problems", "reading_load": "simpler wording", "vocab_load": "defining terms",
+              "math_demand": "lowering the math load", "group_work": "group-work changes",
+              "homework": "moving homework into class", "requires_internet": "paper versions"}
+
+
+def acceptance(profile: dict) -> dict[str, tuple[int, int]]:
+    """{kind: (times accepted, times offered)}"""
+    out: dict[str, list[int]] = {}
+    for d in _all_decisions(profile):
+        k = kind(d["setting"])
+        a, n = out.get(k, [0, 0])
+        out[k] = [a + bool(d["accepted"]), n + 1]
+    return {k: (a, n) for k, (a, n) in out.items()}
+
+
+def history_note(profile: dict, setting: str) -> str:
+    a, n = acceptance(profile).get(kind(setting), (0, 0))
+    return f"You accepted this kind of change {a} of {n} time(s) before." if n else ""
+
+
+def notes_for_prompt(profile: dict) -> list[str]:
+    """Short lines given to the AI when it rewrites (examples in the prompt)."""
+    lines = []
+    for k, (a, n) in acceptance(profile).items():
+        if n >= HABIT_MIN and a / n >= HABIT_SHARE:
+            lines.append(f"This teacher usually wants {KIND_NAMES.get(k, k)} ({a} of {n}).")
+        elif n >= HABIT_MIN and (n - a) / n >= HABIT_SHARE:
+            lines.append(f"This teacher usually does NOT want {KIND_NAMES.get(k, k)} ({n - a} of {n} declined).")
+    notes = [les["note"] for les in profile["setup"].values() if les.get("note")]
+    notes += [c["note"] for c in profile["choices"] if c.get("note")]
+    lines += [f'Teacher note: "{n}"' for n in notes[-6:]]
+    return lines
+
+
+def setup_done(profile: dict) -> int:
+    return len(profile["setup"])

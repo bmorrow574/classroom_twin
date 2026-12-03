@@ -1,0 +1,17 @@
+{
+  "key": "science",
+  "label": "Science",
+  "score_from": {
+    "science": 1.0
+  },
+  "skill_layer": false,
+  "difficulty_rubric": {
+    "1": "Recall a fact or definition.",
+    "2": "Apply one idea to a familiar example; read one value from a table or graph.",
+    "3": "Explain a process or analyze a data set in several steps.",
+    "4": "Design an investigation or use evidence from several sources to argue a claim.",
+    "5": "Open inquiry; model building; evaluate competing explanations."
+  },
+  "vocab_examples": "hypothesis, variable, photosynthesis, velocity, molecule, equilibrium",
+  "notes": ""
+}

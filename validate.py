@@ -5,13 +5,17 @@ Run:  python3 validate.py
 Writes validation_report.md (open it in VS Code; right-click the tab → Open Preview)
 and validation_naep.html (a chart; open in a browser).
 
-Four checks:
+Checks:
   1. Realistic students   — do the synthetic students relate to each other as intended?
   2. NAEP test            — does the twin predict how hard real released test questions were?
-                            (fill in validation/naep_items.csv)
-  3. AI reader accuracy   — does the AI rate assignments the way teachers do?
-                            (fill in validation/teacher_ratings.csv, run reader.py on the same files)
+                            (rate questions with python3 naep_rate.py, or tab 7 in the app)
+  3. AI reader            — does the AI agree with itself, and how often did teachers fix it?
+                            (from reader_log.csv; version 3 removed the teacher-ratings test,
+                            because teachers no longer rate assignments)
   4. Fairness audit       — do predictions differ by race or gender? (They should not.)
+  5. Version fairness     — who would get which version of an assignment, by race and gender?
+  6. Learning gains       — does the twin pick the winner of real ASSISTments experiments?
+                            (validate_gains.py; fill in validation/assistments_experiments.csv)
 """
 
 from __future__ import annotations
@@ -22,12 +26,12 @@ from pathlib import Path
 import pandas as pd
 
 import calibration as cal
+import validate_gains
 from assignments import Assignment, predict_class
 from students import generate_class
 
 VALID_DIR = Path("validation")
 NAEP_FILE = VALID_DIR / "naep_items.csv"
-RATINGS_FILE = VALID_DIR / "teacher_ratings.csv"
 LOG_FILE = Path("reader_log.csv")
 REPORT = Path("validation_report.md")
 POP_SIZE = 10000
@@ -37,10 +41,6 @@ MIN_GROUP = 100    # fairness gaps use only groups with at least this many stude
 NAEP_COLUMNS = ["item_id", "year", "grade", "description", "skills", "difficulty", "steps",
                 "reading_load", "item_type", "rated_by", "actual_pct_correct",
                 "actual_pct_frl", "actual_pct_not_frl", "actual_pct_ell", "actual_pct_iep"]
-RATING_COLUMNS = ["assignment_file", "rater", "subject", "skills", "difficulty", "steps",
-                  "scaffolded", "worked_examples", "feedback", "group_work", "item_type",
-                  "targets_misconceptions"]
-COMPARED = RATING_COLUMNS[2:]
 
 
 def _table(df: pd.DataFrame) -> str:
@@ -58,9 +58,9 @@ def _spearman(a, b) -> float:
 
 def ensure_templates():
     VALID_DIR.mkdir(exist_ok=True)
-    for path, cols in ((NAEP_FILE, NAEP_COLUMNS), (RATINGS_FILE, RATING_COLUMNS)):
-        if not path.exists():
-            pd.DataFrame(columns=cols).to_csv(path, index=False)
+    if not NAEP_FILE.exists() or NAEP_FILE.stat().st_size == 0:
+        pd.DataFrame(columns=NAEP_COLUMNS).to_csv(NAEP_FILE, index=False)
+    validate_gains.ensure_template()
 
 
 # ---------------------------------------------------------------------------
@@ -109,12 +109,16 @@ def _row_to_assignment(r) -> Assignment:
 
 
 def check_naep(pop):
-    items = pd.read_csv(NAEP_FILE)
+    try:
+        items = pd.read_csv(NAEP_FILE)
+    except pd.errors.EmptyDataError:
+        items = pd.DataFrame(columns=NAEP_COLUMNS)
     items = items.dropna(subset=["actual_pct_correct", "difficulty", "skills"])
     if len(items) < 5:
         return (f"## 2. Predicting real test-question difficulty (NAEP)\n\n"
                 f"Not run yet: {len(items)} complete item(s) in {NAEP_FILE} (need at least 5, aim for 25-30). "
-                f"See README, 'NAEP test'.\n"), None
+                f"Rate questions with python3 naep_rate.py or tab 7 in the app. If you edited the file in "
+                f"Numbers, save it with File > Export To > CSV.\n"), None
 
     out, problems = [], []
     for _, r in items.iterrows():
@@ -182,7 +186,7 @@ def naep_chart(res: pd.DataFrame):
 
 
 # ---------------------------------------------------------------------------
-# 3. AI reader accuracy
+# 3. AI reader: consistency and teacher fixes
 # ---------------------------------------------------------------------------
 
 def _norm_value(v) -> str:
@@ -199,56 +203,37 @@ def _norm_value(v) -> str:
 
 
 def check_reader() -> str:
-    head = "## 3. AI assignment reader accuracy\n\n"
-    ratings = pd.read_csv(RATINGS_FILE)
-    if ratings.empty or not LOG_FILE.exists():
-        return head + ("Not run yet. Rate assignments by hand in validation/teacher_ratings.csv, run "
-                       "reader.py on the same files, then rerun this. See README, 'AI reader test'.\n")
-    log = pd.read_csv(LOG_FILE)
-    ai = (log.drop_duplicates(subset=["file", "setting"], keep="last")
-             .pivot(index="file", columns="setting", values="ai_answer"))
-
-    rows, overrides = [], []
-    for setting in COMPARED:
-        agree = near = n = 0
-        for _, r in ratings.iterrows():
-            f = str(r["assignment_file"]).strip()
-            if f not in ai.index or setting not in ai.columns or pd.isna(r.get(setting)):
-                continue
-            t, a = _norm_value(r[setting]), _norm_value(ai.loc[f, setting])
-            n += 1
-            agree += t == a
-            if t.isdigit() and a.isdigit():
-                near += abs(int(t) - int(a)) <= 1
-        if n:
-            rows.append({"setting": setting, "comparisons": n, "exact agreement": f"{agree / n:.0%}",
-                         "within 1 level": f"{near / n:.0%}" if setting in ("difficulty", "steps") else ""})
-    for setting, grp in log[log["teacher_final"].notna() & (log["status"] != "COMPUTED")].groupby("setting"):
-        changed = (grp["ai_answer"].map(_norm_value) != grp["teacher_final"].map(_norm_value)).mean()
-        overrides.append({"setting": setting, "reviews": len(grp), "teacher changed AI answer": f"{changed:.0%}"})
-
-    text = [head]
-    if rows:
-        text.append(f"AI answers vs. teacher hand ratings made without seeing the AI's answers:\n\n"
-                    f"{_table(pd.DataFrame(rows))}\n")
-    else:
-        text.append("No matching files between teacher_ratings.csv and reader_log.csv "
-                    "(check that assignment_file matches the file name exactly).\n")
-
-    raters = ratings["rater"].dropna().unique()
-    if len(raters) >= 2:
-        a, b = ratings[ratings["rater"] == raters[0]], ratings[ratings["rater"] == raters[1]]
-        both = a.merge(b, on="assignment_file", suffixes=("_1", "_2"))
-        if len(both):
-            tt = [{"setting": s, "teacher-teacher agreement":
-                   f"{(both[s + '_1'].map(_norm_value) == both[s + '_2'].map(_norm_value)).mean():.0%}"}
-                  for s in COMPARED]
-            text.append(f"\nFor comparison, two teachers ({raters[0]}, {raters[1]}) on {len(both)} "
-                        f"assignment(s):\n\n{_table(pd.DataFrame(tt))}\n")
-    if overrides:
-        text.append(f"\nDuring normal review, how often the teacher corrected the AI:\n\n"
-                    f"{_table(pd.DataFrame(overrides))}\n")
-    return "".join(text)
+    head = "## 3. AI assignment reader\n\n"
+    if not LOG_FILE.exists():
+        return head + "Not run yet: no assignments have been read (reader_log.csv does not exist).\n"
+    log = pd.read_csv(LOG_FILE, dtype=str)
+    log = log[~log["status"].isin(["COMPUTED"])]
+    ai_rows = log[log["status"] != "FIXED"]
+    if log.empty:
+        return head + "Not run yet: reader_log.csv has no AI answers.\n"
+    rows = []
+    for setting, g in log.groupby("setting"):
+        g_ai = ai_rows[ai_rows["setting"] == setting]
+        if g_ai.empty:
+            continue
+        both = g_ai[(g_ai["ai_read1"] != "unknown") & (g_ai["ai_read2"] != "unknown")]
+        agree = (both["ai_read1"].map(_norm_value) == both["ai_read2"].map(_norm_value)).mean() if len(both) else None
+        row = {"setting": setting, "assignments": g_ai["file"].nunique(),
+               "two AI reads agree": "" if agree is None else f"{agree:.0%}",
+               "needed a check": f"{(g_ai['status'] == 'CHECK').mean():.0%}"}
+        if "teacher_changed" in g:
+            seen = g[g["teacher_changed"].isin(["yes", "no"])]
+            if len(seen):
+                files_fixed = seen.groupby("file")["teacher_changed"].apply(lambda x: (x == "yes").any())
+                row["teacher fixed it"] = f"{files_fixed.mean():.0%}"
+        rows.append(row)
+    files = log["file"].nunique()
+    return (head + f"{files} assignment file(s) read. The AI reads each assignment twice; "
+            "\"two AI reads agree\" is how often both reads gave the same answer. \"Teacher fixed it\" is how often "
+            "a teacher changed the AI's automatic setting (version 3 and later).\n\n"
+            f"{_table(pd.DataFrame(rows))}\n\n"
+            "This measures consistency, not correctness: two reads can agree and both be wrong. "
+            "The NAEP test (section 2) is the check against real results.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +263,35 @@ def check_fairness(pop) -> str:
             "not what students are capable of.\n")
 
 
+# ---------------------------------------------------------------------------
+# 5. Version fairness (who would get which version)
+# ---------------------------------------------------------------------------
+
+def check_version_fairness(pop) -> str:
+    """Versions are formed from predicted success on the assignment only. On 10,000 students,
+    split into 4 equal tiers by predicted success and compare race/gender shares per tier."""
+    import main
+    rows = []
+    for a in [main.ORIGINAL] + main.OTHER_ASSIGNMENTS:
+        df = predict_class(pop, a, with_range=False)
+        df["tier"] = pd.qcut(df["pct_correct"].rank(method="first"), 4, labels=["1 (lowest)", "2", "3", "4"])
+        for col in ("race_ethnicity", "gender"):
+            whole = df[col].value_counts(normalize=True)
+            big = whole[df[col].value_counts() >= MIN_GROUP].index
+            low = df[df["tier"] == "1 (lowest)"][col].value_counts(normalize=True)
+            diff = max(abs(low.get(g, 0) - whole[g]) for g in big)
+            rows.append({"assignment": a.name, "by": col.replace("_", "/"),
+                         "largest difference in share, lowest tier vs. everyone": f"{diff * 100:.1f} pts"})
+    return ("## 5. Version fairness\n\n"
+            "Tab 5 groups students into versions by predicted success on each assignment. Here "
+            f"{POP_SIZE} synthetic students are split into 4 equal tiers the same way, and the share of each "
+            "race and gender group in the lowest tier is compared with its share of everyone "
+            f"(groups under {MIN_GROUP} students left out):\n\n{_table(pd.DataFrame(rows))}\n\n"
+            "Race and gender are not inputs, so differences should be small (random noise). In real classrooms, "
+            "group gaps in prior achievement would show up here — that is why a teacher should review "
+            "who gets which version.\n")
+
+
 def main():
     ensure_templates()
     pop = generate_class(POP_SIZE, seed=POP_SEED, profile="typical")
@@ -286,12 +300,14 @@ def main():
              f"Generated {dt.date.today().isoformat()}. No student data was used: all students are synthetic, "
              f"and the only real data are public, aggregate test results and blank assignments.\n",
              check_population(pop), naep_text, check_reader(), check_fairness(pop),
+             check_version_fairness(pop), "## 6. " + validate_gains.run()[0].split("## ", 1)[1],
              "## What this does and does not show\n\n"
-             "- It tests whether the twin's **predicted percent correct** matches real public results, and "
-             "whether the **AI reader** agrees with teachers.\n"
-             "- It does **not** prove the predicted **learning gains**. Those rest on the assumptions in "
-             "calibration.py and are shown with a range. Testing them needs a consented, de-identified "
-             "classroom pilot (next phase).\n"]
+             "- It tests whether the twin's **predicted percent correct** matches real public results (NAEP), "
+             "whether the **AI reader** is consistent, and — once experiments are coded — whether the twin picks "
+             "the winner of real ASSISTments experiments.\n"
+             "- It does **not** prove the size of predicted **learning gains**. Most weights are assumptions "
+             "(see WEIGHT_SOURCES in calibration.py) and are shown with a range. Testing them properly needs a "
+             "consented, de-identified classroom pilot (next phase).\n"]
     REPORT.write_text("\n".join(parts))
     if naep_res is not None:
         naep_chart(naep_res)

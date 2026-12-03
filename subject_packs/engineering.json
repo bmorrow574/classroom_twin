@@ -1,0 +1,18 @@
+{
+  "key": "engineering",
+  "label": "Engineering",
+  "score_from": {
+    "math": 0.5,
+    "science": 0.5
+  },
+  "skill_layer": false,
+  "difficulty_rubric": {
+    "1": "Recall or follow a fully given procedure (label parts, copy a measurement).",
+    "2": "Apply one known idea in a familiar setup (read a dimensioned drawing, compute one quantity with a given formula).",
+    "3": "Standard design task with several steps (sketch, measure, calculate, and test against one criterion).",
+    "4": "Open design problem with constraints and trade-offs; students choose the method.",
+    "5": "Extended project: research, iterate, justify design decisions with data."
+  },
+  "vocab_examples": "tolerance, torque, load, constraint, prototype, iteration, tensile",
+  "notes": "score_from is an ASSUMPTION: synthetic students have no engineering score."
+}

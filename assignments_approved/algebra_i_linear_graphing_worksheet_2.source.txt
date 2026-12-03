@@ -1,0 +1,173 @@
+ALGEBRA I
+Graphing Linear Equations
+Slope, intercepts, and equations of lines
+Name __________________________________    Date ________________
+Graphing Linear Equations
+1 of 3
+A. Find the slope
+Show your calculation or explain why the slope is undefined.
+1.
+(−4, −1) and (2, 8)
+2.
+(−3, 5) and (5, 1)
+3.
+(−2, −6) and (4, −6)
+4.
+(3, −2) and (3, 7)
+B. Find the slope and y-intercept
+Rewrite in slope-intercept form if needed. Write the y-intercept as an ordered pair.
+5.
+y = −4x + 7
+6.
+f(x) = (2/3)x − 5
+7.
+3x + y = 8
+8.
+4x − 2y = 12
+C. Find both intercepts
+Write the x-intercept and y-intercept as ordered pairs.
+9.
+2x + 5y = 10
+10.
+3x − 4y = −12
+
+ALGEBRA I
+Graph Each Line
+Use one grid for each equation.
+Name __________________________________    Date ________________
+Graphing Linear Equations
+2 of 3
+D. Graph the equations
+Plot at least two points on each line. Draw a straight line through the points.
+11.
+y = 2x − 3
+x
+y
+-6
+-6
+-4
+-4
+-2
+-2
+2
+2
+4
+4
+6
+6
+ 0
+12.
+y = −(1/2)x + 4
+x
+y
+-6
+-6
+-4
+-4
+-2
+-2
+2
+2
+4
+4
+6
+6
+ 0
+13.
+y = (3/4)x − 1
+x
+y
+-6
+-6
+-4
+-4
+-2
+-2
+2
+2
+4
+4
+6
+6
+ 0
+14.
+2x + 3y = 6
+x
+y
+-6
+-6
+-4
+-4
+-2
+-2
+2
+2
+4
+4
+6
+6
+ 0
+15.
+y = −2
+x
+y
+-6
+-6
+-4
+-4
+-2
+-2
+2
+2
+4
+4
+6
+6
+ 0
+16.
+x = 3
+x
+y
+-6
+-6
+-4
+-4
+-2
+-2
+2
+2
+4
+4
+6
+6
+ 0
+
+ALGEBRA I
+Write and Interpret Equations
+Use the information given to model each line.
+Name __________________________________    Date ________________
+Graphing Linear Equations
+3 of 3
+E. Write the equation
+Write each equation in slope-intercept form. Show how you found your answer.
+17.
+A line has slope −3 and passes through (2, 5).
+18.
+A line passes through (−2, 4) and (4, 1).
+19.
+The table shows a linear relationship. Write the equation in function notation.
+x
+−3
+0
+3
+6
+f(x)
+9
+7
+5
+3
+F. Interpret a linear model
+Include units in your answer.
+20.
+A bike rental costs $8 plus $4 for each hour. Write an equation for the
+total cost C after h hours. Explain what the slope and y-intercept mean.

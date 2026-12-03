@@ -4,6 +4,12 @@ seating chart. Rendered with Plotly so the model can be rotated/zoomed in a brow
 
 Units are feet. Origin (0,0,0) is the back-left floor corner; the front of the
 room (whiteboard + teacher desk) is at the far end of the y-axis.
+
+Version 3: two ways to re-seat the class for an assignment —
+  seat_in_groups()   students who get the same version sit together (by color)
+  seat_front_first() preferential seating: lowest predicted gain nearest the teacher
+and color_by="version" in build_figure(). Seating does not change any prediction:
+the model has no rule for where a student sits.
 """
 
 from __future__ import annotations
@@ -65,6 +71,31 @@ class Classroom:
         for desk in self.desks:
             desk.student = None
         for desk, s in zip(self.desks, students):
+            desk.student, s.desk_number = s, desk.number
+
+    def seat_in_groups(self, students: list[Student], group_of: dict[str, str],
+                       group_order: list[str]) -> None:
+        """Seat each group together. Desks are filled in column strips (left to right,
+        front to back), so a group occupies neighboring desks."""
+        if len(students) > len(self.desks):
+            raise ValueError(f"{len(students)} students but only {len(self.desks)} desks.")
+        order = sorted(self.desks, key=lambda d: (round(d.x, 2), -d.y))
+        rank = {g: i for i, g in enumerate(group_order)}
+        ordered = sorted(students, key=lambda s: (rank.get(group_of.get(s.student_id), 99), s.student_id))
+        for d in self.desks:
+            d.student = None
+        for desk, s in zip(order, ordered):
+            desk.student, s.desk_number = s, desk.number
+
+    def seat_front_first(self, students: list[Student], gain_of: dict[str, float]) -> None:
+        """Preferential seating: lowest predicted gain at Desk 1 (front, nearest the teacher)."""
+        if len(students) > len(self.desks):
+            raise ValueError(f"{len(students)} students but only {len(self.desks)} desks.")
+        desks = sorted(self.desks, key=lambda d: d.number)
+        ordered = sorted(students, key=lambda s: (gain_of.get(s.student_id, 0.0), s.student_id))
+        for d in self.desks:
+            d.student = None
+        for desk, s in zip(desks, ordered):
             desk.student, s.desk_number = s, desk.number
 
     def save_seating_chart(self, path) -> None:
@@ -154,7 +185,7 @@ class Classroom:
         )
 
     @staticmethod
-    def _legend_traces(color_by: str) -> list:
+    def _legend_traces(color_by: str, version_colors: dict | None = None) -> list:
         """Invisible traces that exist only to draw the key and color bar."""
         def item(name, color, symbol="square"):
             return go.Scatter3d(x=[None], y=[None], z=[None], mode="markers", name=name,
@@ -178,6 +209,8 @@ class Classroom:
                             cmax=scale["cmax"], showscale=True,
                             colorbar=dict(title=scale["title"], thickness=18, len=0.6, x=0.98)),
             ))
+        elif color_by == "version" and version_colors:
+            items += [item(f"Version: {name}", hexcode) for name, hexcode in version_colors.items()]
         elif color_by == "ses":
             items += [item("Desk: low income", "#d9534f"), item("Desk: middle income", "#f0ad4e"),
                       item("Desk: high income", "#5cb85c")]
@@ -185,9 +218,11 @@ class Classroom:
             items.append(item("Student desk", "#4a7ab5"))
         return items
 
-    def build_figure(self, color_by: str = "average", predictions=None, title_note: str = "") -> go.Figure:
-        """color_by: 'average' (test score), 'ses' (income band), 'prediction', or 'none'.
-        For 'prediction', pass a DataFrame from assignments.predict_class()."""
+    def build_figure(self, color_by: str = "average", predictions=None, title_note: str = "",
+                     version_of: dict | None = None, version_colors: dict | None = None) -> go.Figure:
+        """color_by: 'average' (test score), 'ses' (income band), 'prediction', 'version', or 'none'.
+        For 'prediction', pass a DataFrame from assignments.predict_class().
+        For 'version', pass version_of {student_id: version name} and version_colors {name: hex}."""
         pred = {} if predictions is None else predictions.set_index("student_id").to_dict("index")
         traces = [
             self._box(0, 0, -0.2, ROOM_W, ROOM_D, 0.2, "#cbb89d", "Floor"),
@@ -209,6 +244,8 @@ class Classroom:
                 elif color_by == "prediction" and s.student_id in pred:
                     t = max(0, min(1, pred[s.student_id]["expected_gain"] / 3))   # 0→red, 3+→green
                     color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
+                elif color_by == "version" and version_of and s.student_id in version_of:
+                    color = (version_colors or {}).get(version_of[s.student_id], "#4a7ab5")
                 elif color_by == "ses":
                     color = ses_colors[s.ses.household_income_band]
                 else:
@@ -224,10 +261,8 @@ class Classroom:
                          f"Belonging {s.traits.belonging}<br>"
                          f"Persistence {s.traits.persistence} · Help-seeking {s.traits.help_seeking}<br>"
                          f"Misconceptions: {len(s.misconceptions)}")
-                if s.demographics:
-                    dm = s.demographics
-                    hover += (f"<br>{dm.race_ethnicity} · {dm.gender} · "
-                              f"{dm.adults_in_home} adult(s) at home")
+                if version_of and s.student_id in version_of:
+                    hover += f"<br><b>Version: {version_of[s.student_id]}</b>"
                 if s.student_id in pred:
                     p = pred[s.student_id]
                     rng = (f" (range {p['gain_low']}-{p['gain_high']})" if "gain_low" in p else "")
@@ -248,11 +283,11 @@ class Classroom:
             textfont=dict(size=10, color="#222"), hoverinfo="skip", showlegend=False,
         ))
 
-        traces += self._legend_traces(color_by)
+        traces += self._legend_traces(color_by, version_colors)
 
         fig = go.Figure(traces)
         fig.update_layout(
-            title=f"{cal.GRADE_LABEL} Classroom Digital Twin — {len(self.desks)} desks (colored by: {color_by}){title_note}",
+            title=f"{cal.GRADE_LABEL} classroom — {len(self.desks)} desks (colored by: {color_by}){title_note}",
             scene=dict(
                 xaxis=dict(range=[-1, ROOM_W + 1], title="width (ft)"),
                 yaxis=dict(range=[-1, ROOM_D + 1], title="depth (ft)"),

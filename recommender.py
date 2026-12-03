@@ -19,6 +19,9 @@ Suggestions are estimates from assumed rules, to support — not replace — the
 teacher's judgment.
 
 Run on the built-in sample:   python3 recommender.py
+
+Version 3: also suggests defining technical vocabulary and lowering the math
+demand of non-math tasks; reasons use the 80% success target from calibration.py.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from itertools import combinations
 import pandas as pd
 
 import calibration as cal
+import subjects
 from assignments import Assignment, _jittered, predict_student
 from students import Student
 
@@ -127,6 +131,13 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
     if a.reading_load > 2:
         ch.append(Change("reading_load", f"Cut most of the text (reading load {a.reading_load} → "
                                          f"{a.reading_load - 2})", {"reading_load": a.reading_load - 2}))
+    if a.vocab_load > 1:
+        ch.append(Change("vocab_load", f"Define the technical terms (word bank or glossary; vocabulary "
+                                       f"{a.vocab_load} → {a.vocab_load - 1})", {"vocab_load": a.vocab_load - 1}))
+    if not subjects.pack(a.subject)["math_is_the_subject"] and a.math_demand > 1:
+        ch.append(Change("math_demand", f"Lower the math load (give the formula or a worked calculation; math "
+                                        f"demand {a.math_demand} → {a.math_demand - 1})",
+                         {"math_demand": a.math_demand - 1}))
     if a.group_work:
         ch.append(Change("group_work", "Have students work on their own instead of in groups",
                          {"group_work": False}))
@@ -151,6 +162,22 @@ def apply_changes(a: Assignment, changes: list[Change]) -> Assignment:
     return replace(a, name=f"{a.name} (suggested)", **edits)
 
 
+def plan_from_labels(rec: dict, labels: list[str]) -> list[Change]:
+    """The Change objects for the labels the teacher ticked (unknown labels are ignored)."""
+    return [rec["options"][x] for x in labels if x in rec["options"]]
+
+
+def check_choice(changes: list[Change]) -> str:
+    """'' if the teacher's ticked changes can be combined, otherwise a plain-language problem."""
+    settings = [c.setting for c in changes]
+    dup = sorted({x for x in settings if settings.count(x) > 1})
+    if dup:
+        return "Pick only one change for: " + ", ".join(d.replace("_", " ") for d in dup) + "."
+    if "homework" in settings and "requires_internet" in settings:
+        return "“Do it in class” already removes the internet need; pick one of the two."
+    return ""
+
+
 def _compatible(changes) -> bool:
     settings = [c.setting for c in changes]
     if len(set(settings)) < len(settings):
@@ -169,6 +196,7 @@ def reason(c: Change, students: list[Student], a: Assignment, before: pd.DataFra
     def mastery(s):
         return sum(s.knowledge[k] for k in a.skills) / len(a.skills) if a.skills else 0.5
     avg_correct = before["pct_correct"].mean() * 100
+    peak = f"{cal.MODEL_WEIGHTS['best_success_rate']:.0%}"
     if c.setting == "scaffolded":
         hard = int((before["pct_correct"] < 0.6).sum())
         iep = sum(s.profile.has_iep for s in students)
@@ -188,12 +216,19 @@ def reason(c: Change, students: list[Student], a: Assignment, before: pd.DataFra
     if c.setting == "difficulty":
         if c.edits["difficulty"] < a.difficulty:
             return (f"The class is predicted to get only {avg_correct:.0f}% correct; "
-                    "students learn most when they get about 70% right.")
+                    f"students learn most when they get about {peak} right (Rosenshine, 2012).")
         return (f"The class is predicted to get {avg_correct:.0f}% correct; a harder version leaves "
-                "more to learn (learning peaks near 70% right).")
+                f"more to learn (learning peaks near {peak} right).")
     if c.setting == "steps":
         k = sum(s.traits.persistence < 3 for s in students)
         return f"{k} of {n} students give up more easily on long problems."
+    if c.setting == "vocab_load":
+        k = sum(s.ses.english_language_learner or s.scores.reading < 65 for s in students)
+        return f"{k} of {n} students are English learners or weaker readers; unfamiliar technical words slow them most."
+    if c.setting == "math_demand":
+        k = sum(s.scores.math < 65 for s in students)
+        anx = sum(s.traits.math_anxiety > 3 for s in students)
+        return f"{k} of {n} students struggle in math and {anx} have high math anxiety; the math is not the point of this task."
     if c.setting == "reading_load":
         k = sum(s.ses.english_language_learner or s.scores.reading < 65 for s in students)
         return f"{k} of {n} students are English learners or weaker readers."
@@ -260,10 +295,10 @@ def recommend(students: list[Student], a: Assignment, goal: str = "average") -> 
     for c in options:
         new = apply_changes(a, [c])
         score = goal_score(_gains(students, new), goal)
-        single_rows.append(dict(change=c.label, improvement=score - base_score,
+        single_rows.append(dict(change=c.label, setting=c.setting, improvement=score - base_score,
                                 holds_up=_robustness(students, a, new, goal, draws),
                                 why=reason(c, students, a, before)))
-    singles = pd.DataFrame(single_rows, columns=["change", "improvement", "holds_up", "why"])
+    singles = pd.DataFrame(single_rows, columns=["change", "setting", "improvement", "holds_up", "why"])
     if len(singles):
         singles = singles.sort_values("improvement", ascending=False).reset_index(drop=True)
 
@@ -291,7 +326,9 @@ def recommend(students: list[Student], a: Assignment, goal: str = "average") -> 
     best = apply_changes(a, plan) if plan else None
     return dict(
         goal=goal, units=GOAL_UNITS[goal], base_score=base_score,
-        plan=[dict(change=c.label, why=reason(c, students, a, before)) for c in plan] if plan else None,
+        plan=[dict(change=c.label, setting=c.setting, why=reason(c, students, a, before))
+              for c in plan] if plan else None,
+        options={c.label: c for c in options},
         best=best, best_score=plan_score, holds_up=plan_robust,
         holds_up_ok=plan_robust >= HOLDS_UP,
         singles=singles,

@@ -1,0 +1,18 @@
+{
+  "key": "english",
+  "label": "English / language arts",
+  "score_from": {
+    "reading": 0.6,
+    "writing": 0.4
+  },
+  "skill_layer": false,
+  "difficulty_rubric": {
+    "1": "Recall details stated directly in a short text.",
+    "2": "Find the main idea; answer literal questions.",
+    "3": "Make inferences; explain an author's choice with evidence.",
+    "4": "Analyze theme or argument across a full text; write a supported response.",
+    "5": "Synthesize several texts; extended literary or argumentative essay."
+  },
+  "vocab_examples": "metaphor, theme, rhetoric, connotation, protagonist, thesis",
+  "notes": "score_from is an ASSUMPTION."
+}

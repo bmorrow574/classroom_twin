@@ -1,0 +1,21 @@
+{
+  "name": "Algebra_I_Linear_Graphing_Worksheet (2)",
+  "subject": "math",
+  "skills": [
+    "graphing_lines",
+    "linear_equations"
+  ],
+  "difficulty": 3,
+  "reading_load": 2,
+  "steps": 3,
+  "scaffolded": false,
+  "worked_examples": false,
+  "feedback": "none",
+  "group_work": false,
+  "homework": false,
+  "requires_internet": false,
+  "targets_misconceptions": [],
+  "item_type": "open",
+  "vocab_load": 3,
+  "math_demand": 1
+}

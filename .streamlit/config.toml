@@ -1,0 +1,24 @@
+# MIRROR look (version 3). Delete this file to go back to Streamlit's default look.
+
+[client]
+toolbarMode = "minimal"          # hides the Deploy button
+
+[theme]
+base = "light"
+primaryColor = "#0E6E78"         # deep teal: buttons, sliders, selected tab
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF5F5"
+textColor = "#14262E"
+borderColor = "#D3E2E4"
+linkColor = "#0E6E78"
+headingFont = "serif"
+baseRadius = "0.55rem"
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#E3EFF0"
+
+[theme.sidebar]
+backgroundColor = "#0F3542"      # dark teal sidebar
+secondaryBackgroundColor = "#174857"
+textColor = "#EAF3F4"
+primaryColor = "#7CCFC4"
+borderColor = "#2B6070"

@@ -1,0 +1,18 @@
+{
+  "key": "history",
+  "label": "History / social studies",
+  "score_from": {
+    "reading": 0.7,
+    "writing": 0.3
+  },
+  "skill_layer": false,
+  "difficulty_rubric": {
+    "1": "Recall a fact, date, or definition.",
+    "2": "Summarize one source or event.",
+    "3": "Compare two sources or explain causes and effects.",
+    "4": "Evaluate sources for perspective and reliability; build an argument from evidence.",
+    "5": "Extended research or a document-based essay weighing many sources."
+  },
+  "vocab_examples": "sovereignty, mercantilism, federalism, ratify, primary source, annex",
+  "notes": "score_from is an ASSUMPTION."
+}

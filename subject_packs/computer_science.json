@@ -1,0 +1,18 @@
+{
+  "key": "computer_science",
+  "label": "Computer science",
+  "score_from": {
+    "math": 0.6,
+    "reading": 0.4
+  },
+  "skill_layer": false,
+  "difficulty_rubric": {
+    "1": "Trace or copy given code; one concept (print, a variable).",
+    "2": "Modify a short given program; one or two concepts.",
+    "3": "Write a short program from a description: loops, conditionals, functions.",
+    "4": "Design and debug a multi-part program; choose data structures.",
+    "5": "Open-ended project, algorithm analysis, or justification of efficiency/correctness."
+  },
+  "vocab_examples": "variable, loop, function, parameter, array, boolean, algorithm, iteration",
+  "notes": "score_from is an ASSUMPTION: synthetic students have no CS score."
+}

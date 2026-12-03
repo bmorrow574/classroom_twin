@@ -1,0 +1,23 @@
+date,file,subject,setting,ai_read1,ai_read2,ai_answer,evidence,status,teacher_final,teacher_changed,model
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,skills,graphing_lines,graphing_lines,graphing_lines,"A line has slope −3 and passes through (2, 5).",OK,graphing_lines,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,difficulty,4,4,4,A bike rental costs $8 plus $4 for each hour.,OK,4,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,steps,3,3,3,"A line passes through (−2, 4) and (4, 1).",OK,3,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,vocab_load,3,3,3,Write the equation in function notation.,OK,3,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,scaffolded,no,yes,no,(not on the page),CHECK,no,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,feedback,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,item_type,open,open,open,Show your calculation or explain why the slope is undefined.,OK,open,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-02,Algebra_I_Linear_Graphing_Worksheet.pdf,math,reading_load,,,2,"computed: 243 words, grade 3.1",COMPUTED,2,no,(program)
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,skills,"graphing_lines, linear_equations","graphing_lines, linear_equations","graphing_lines, linear_equations",Find the slope | Rewrite in slope-intercept form if needed.,OK,"graphing_lines, linear_equations",no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,difficulty,3,3,3,"A line passes through (−2, 4) and (4, 1).",OK,3,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,steps,3,3,3,"A line passes through (−2, 4) and (4, 1).",OK,3,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,vocab_load,3,3,3,slope-intercept form,OK,3,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,scaffolded,no,no,no,(not on the page),OK,no,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,feedback,none,none,none,(not on the page),OK,none,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,item_type,open,open,open,Show your calculation or explain why the slope is undefined.,OK,open,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-2.5-flash
+2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,reading_load,,,2,"computed: 243 words, grade 3.1",COMPUTED,2,no,(program)
