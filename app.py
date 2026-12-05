@@ -24,6 +24,7 @@ with fictitious names marked "synthetic". The AI sees only the blank assignment
 from __future__ import annotations
 
 import copy
+import traceback
 from dataclasses import replace
 import shutil
 from pathlib import Path
@@ -278,8 +279,9 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.session_state[run_key] = dict(sig=sig, res=res)
         except (reader.ReaderError, rewriter.RewriteError) as e:
             st.error(str(e))
-        except Exception as e:          # noqa: BLE001 — network problems, API errors
-            st.error(f"The AI could not be reached: {e}")
+        except Exception as e:          # noqa: BLE001 — network problems, API errors, unexpected replies
+            traceback.print_exc()           # full details in the Terminal window
+            st.error(f"Something went wrong ({type(e).__name__}: {e}). The full details are in the Terminal window.")
     if not changes:
         st.caption("Tick at least one change to rewrite.")
 
@@ -534,8 +536,9 @@ with tab_upload:
             st.error(f"The AI's reading could not be used: {e}")
         except reader.ReaderError as e:
             st.error(str(e))
-        except Exception as e:          # noqa: BLE001 — network problems, API errors
-            st.error(f"The AI could not be reached: {e}")
+        except Exception as e:          # noqa: BLE001 — network problems, API errors, unexpected replies
+            traceback.print_exc()           # full details in the Terminal window
+            st.error(f"Something went wrong ({type(e).__name__}: {e}). The full details are in the Terminal window.")
 
     lr = st.session_state.get("last_read")
     if lr:

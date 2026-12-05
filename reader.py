@@ -38,6 +38,7 @@ import base64
 import csv
 import datetime as dt
 import json
+import logging
 import os
 import re
 import sys
@@ -47,6 +48,10 @@ from pathlib import Path
 import calibration as cal
 import subjects
 from assignments import FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment
+
+# pypdf prints a warning for every small flaw it repairs in a PDF ("Ignoring wrong pointing object").
+# Hide those warnings; real errors still show.
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 MODEL = "claude-sonnet-5-5"                 # used with an Anthropic key
 # Gemini models to try, newest first. If Google retires one, the next is used.

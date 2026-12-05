@@ -212,6 +212,30 @@ def _clean_fields(rw: dict) -> None:
                 p[k] = mt.clean_text(str(p.get(k, "") or ""))
 
 
+def _as_list(x) -> list:
+    return x if isinstance(x, list) else []
+
+
+def normalize(rw) -> dict:
+    """The AI sometimes writes null (or a single object) where a list belongs. Make every list a list."""
+    if not isinstance(rw, dict):
+        return {}
+    rw["sections"] = [s for s in _as_list(rw.get("sections")) if isinstance(s, dict)]
+    for sec in rw["sections"]:
+        sec["problems"] = [p for p in _as_list(sec.get("problems")) if isinstance(p, dict)]
+    rw["word_bank"] = [w for w in _as_list(rw.get("word_bank")) if isinstance(w, dict)]
+    rw["change_notes"] = [str(x) for x in _as_list(rw.get("change_notes"))]
+    we = rw.get("worked_example")
+    if isinstance(we, dict):
+        we["steps"] = [str(x) for x in _as_list(we.get("steps"))]
+    elif we is not None:
+        rw["worked_example"] = None
+    for k in ("title", "instructions"):
+        if rw.get(k) is None:
+            rw[k] = ""
+    return rw
+
+
 def _problems(rw: dict) -> list[dict]:
     return [p for sec in rw.get("sections", []) for p in sec.get("problems", [])]
 
@@ -222,7 +246,7 @@ def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer
     prompt = build_rewrite_prompt(original_text, subject, changes, answer_key, teacher_notes, version_note, grade,
                                   language)
     for attempt in range(2):
-        rw = reader.parse_json(fix_latex_escapes(ask_ai([{"type": "text", "text": prompt}])))
+        rw = normalize(reader.parse_json(fix_latex_escapes(ask_ai([{"type": "text", "text": prompt}]))))
         if _problems(rw):
             break
     else:
@@ -305,7 +329,7 @@ def solve_three_times(rw: dict, ask_ai, n: int = N_SOLVES) -> list[dict]:
     for _ in range(n):
         reply = reader.parse_json(ask_ai([{"type": "text", "text": prompt}]))
         ans = {}
-        for item in reply.get("answers", []) if isinstance(reply, dict) else []:
+        for item in _as_list(reply.get("answers")) if isinstance(reply, dict) else []:
             if isinstance(item, dict) and "id" in item:
                 ans[str(item["id"]).strip().rstrip(".")] = str(item.get("answer", ""))
         out.append(ans)
