@@ -50,9 +50,14 @@ from assignments import FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment
 
 MODEL = "claude-sonnet-5-5"                 # used with an Anthropic key
 # Gemini models to try, newest first. If Google retires one, the next is used.
-GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
-                 "gemini-3.5-flash", "gemini-2.5-flash"]
-RETRY_WAIT = [2, 5, 0]                       # seconds to wait before retrying a busy model
+# Order matters: the first model that answers is used for the rest of the session.
+# Dec 5, 2026 test with a new key: 3.6 and 3.5 answered at once; 3.8 timed out (504); 3.7 was busy (503);
+# 2.5 is no longer available to new projects.
+GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash",
+                 "gemini-3.5-flash-lite"]
+RETRY_WAIT = [2, 5, 0]                       # seconds to wait before retrying a rate-limited model
+AI_TIMEOUT_S = 120                           # one AI request may take at most this long, then the next model is tried
+AI_TOTAL_S = 300                             # give up (with a message) after this long in total
 LAST_MODEL = ""                              # the model that actually answered (recorded in the log)
 APPROVED_DIR = Path("assignments_approved")
 LOG_FILE = Path("reader_log.csv")
@@ -184,7 +189,7 @@ def _anthropic_caller(key: str):
         import anthropic
     except ImportError:
         raise ReaderError("The anthropic library is missing. Run:  pip install -r requirements.txt") from None
-    client = anthropic.Anthropic(api_key=key)
+    client = anthropic.Anthropic(api_key=key, timeout=AI_TIMEOUT_S, max_retries=1)
 
     def ask_ai(content) -> str:
         global LAST_MODEL
@@ -201,7 +206,7 @@ def _gemini_caller(key: str):
         from google.genai import errors, types
     except ImportError:
         raise ReaderError("The Gemini library is missing. Run:  pip install -r requirements.txt") from None
-    client = genai.Client(api_key=key)
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT_S * 1000))
     working = {"model": None}
 
     def to_parts(content):
@@ -222,8 +227,12 @@ def _gemini_caller(key: str):
         order = ([working["model"]] if working["model"] else []) + \
                 [m for m in GEMINI_MODELS if m != working["model"]]
         problems = []
+        start = time.monotonic()
         for model in order:
-            for attempt in range(3):                      # busy models get two retries
+            for attempt in range(3):                      # rate-limited models get two retries
+                if time.monotonic() - start > AI_TOTAL_S:
+                    raise ReaderError(f"Gemini did not answer within {AI_TOTAL_S // 60} minutes — please try again "
+                                      "later. Details: " + "; ".join(problems[-4:]))
                 try:
                     reply = client.models.generate_content(model=model, contents=parts)
                 except errors.ClientError as e:
@@ -236,10 +245,12 @@ def _gemini_caller(key: str):
                         time.sleep(RETRY_WAIT[attempt])
                         continue
                     raise ReaderError(f"Gemini refused the key or request: {e}") from None
-                except errors.ServerError as e:           # 500/503: Google's side is busy
+                except errors.ServerError as e:           # 500/503/504: this model is busy → try the next model
                     problems.append(f"{model}: busy ({getattr(e, 'code', '')})")
-                    time.sleep(RETRY_WAIT[attempt])
-                    continue
+                    break
+                except Exception as e:                    # timeout or network problem → try the next model
+                    problems.append(f"{model}: no answer ({type(e).__name__})")
+                    break
                 working["model"] = LAST_MODEL = model
                 return reply.text or ""
         raise ReaderError("Gemini is busy or unavailable right now — please try again in a few minutes. "

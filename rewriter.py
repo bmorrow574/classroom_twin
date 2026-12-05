@@ -384,7 +384,8 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
         if prog == "fail":
             reasons.append("Program check failed: " + prog_detail)
         sol = [s.get(pid, "") for s in solves]
-        drawn = bool(p.get("grid")) and (p.get("check") or {}).get("kind", "none") == "none"
+        asks_graph = bool(p.get("grid")) or bool(re.match(r"\W*(graph|sketch|plot)\b", mt.to_plain(p["text"]), re.I))
+        drawn = asks_graph and (p.get("check") or {}).get("kind", "none") == "none"
         # a graph is drawn, not written: written answers can't be compared, so the teacher checks it
         key_letter = _LETTER.match(key)
         if drawn:

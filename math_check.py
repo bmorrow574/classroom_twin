@@ -169,8 +169,26 @@ def _kind_of_answer(s: str):
     return "text", re.sub(r"[^a-z0-9]+", " ", c).strip()
 
 
+def _norm_answer(s: str) -> str:
+    """Spelling-level normalization: x_1, x_{1} and x1 are the same; spaces, $ and a final period don't matter."""
+    s = re.sub(r"_\{?([A-Za-z0-9]+)\}?", r"\1", str(s))
+    s = s.replace("$", "").replace("\\", "").replace("−", "-")
+    return re.sub(r"\s+", "", s).rstrip(".")
+
+
+FILLER = {"a", "an", "the", "straight"}      # "line" = "a straight line"
+
+
 def same_answer(a: str, b: str) -> bool | None:
     """True / False, or None when the answers are open-ended text that can't be compared."""
+    if _norm_answer(a) and _norm_answer(a) == _norm_answer(b):
+        return True
+    a = re.sub(r"_\{?([A-Za-z0-9]+)\}?", r"\1", str(a))
+    b = re.sub(r"_\{?([A-Za-z0-9]+)\}?", r"\1", str(b))
+    wa = set(re.findall(r"[a-z]+", a.lower())) - FILLER
+    wb = set(re.findall(r"[a-z]+", b.lower())) - FILLER
+    if wa and wa == wb and not re.search(r"[0-9=+*/^]", a + b):
+        return True                           # same words apart from "a", "the", "straight"
     ka, va = _kind_of_answer(a)
     kb, vb = _kind_of_answer(b)
     if "empty" in (ka, kb):
