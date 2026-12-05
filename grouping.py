@@ -3,7 +3,7 @@ grouping.py — Should this assignment come in 1, 2, 3 or 4 versions?  (New in v
 
 How it works, in plain language:
   1. For THIS assignment, the twin predicts how much of it each synthetic student
-     would get right, from their current skill knowledge. Nothing else is used to
+     would get right (NAEP-based model in assignments.py). Nothing else is used to
      place students: no fixed labels, no demographics, no past groupings. Every new
      assignment is regrouped from scratch, so a student is never "stuck" in a group.
   2. Students are split into 1-4 groups of similar predicted success (each group at
@@ -13,7 +13,7 @@ How it works, in plain language:
      group gets its own version of the assignment. The skills taught never change,
      so every version teaches the same thing.
   4. More versions are suggested only if they add at least WORTH_A_VERSION (10%)
-     more improvement than one fewer version, and at least 0.1 point (or one more
+     more improvement than one fewer version, and at least 1 point (or one more
      student, for the "reach" goal) — extra versions are extra work for the teacher.
   5. Fairness check: who gets which version is compared with the class as a whole
      (free/reduced lunch, English learners, IEP). Race and gender are not shown for a
@@ -41,7 +41,7 @@ from students import Student
 MAX_VERSIONS = 4
 MIN_GROUP = 4              # smallest group that gets its own version
 WORTH_A_VERSION = 0.10     # an extra version must add at least 10% more improvement...
-MIN_EXTRA = {"average": 0.10, "lowest5": 0.10, "reach": 1}   # ...and at least this much (points / students)
+MIN_EXTRA = {"average": 1.0, "lowest5": 1.0, "reach": 1}   # ...and at least this much (points / students) [SETTING]
 # Neutral names, so no version sounds "easier" than another.
 VERSION_COLORS = [("Blue", "#2F6DB5"), ("Green", "#2E8A57"), ("Orange", "#D4782A"), ("Purple", "#7A4FA3")]
 
@@ -196,7 +196,7 @@ def propose_versions(students: list[Student], a: Assignment, goal: str = "averag
 if __name__ == "__main__":
     import main as samples
     from students import generate_class
-    cls = generate_class(samples.N_STUDENTS, seed=samples.SEED, profile=samples.CLASS_PROFILE)
+    cls = generate_class(samples.N_STUDENTS, seed=samples.SEED, school_type=samples.SCHOOL_TYPE)
     res = propose_versions(cls, samples.ORIGINAL, "average")
     print(f"'{samples.ORIGINAL.name}': {res['best_k']} version(s) suggested\n")
     print(res["table"].to_string(index=False))

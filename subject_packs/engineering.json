@@ -14,5 +14,6 @@
     "5": "Extended project: research, iterate, justify design decisions with data."
   },
   "vocab_examples": "tolerance, torque, load, constraint, prototype, iteration, tensile",
-  "notes": "score_from is an ASSUMPTION: synthetic students have no engineering score."
+  "notes": "score_from is an ASSUMPTION: synthetic students have no engineering score.",
+  "math_notation": true
 }

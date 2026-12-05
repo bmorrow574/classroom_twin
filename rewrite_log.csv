@@ -1,3 +1,6 @@
 date,assignment,version,subject,changes,problems,flagged,teacher_checks,teacher_confirmed,model
 2026-12-02T20:00:19,Algebra_I_Linear_Graphing_Worksheet,,math,Make the problems one level easier (difficulty 4 → 3) | Give immediate feedback (auto-check or check each answer in class) | Add a worked example before the problems,20,12,1,yes,gemini-2.5-flash
 2026-12-03T07:49:46,Algebra_I_Linear_Graphing_Worksheet (2),,math,Make the problems one level easier (difficulty 3 → 2),20,12,1,yes,gemini-2.5-flash
+2026-12-03T10:48:31,French Rev Quiz Version 2,,history,"Give immediate feedback (auto-check or check each answer in class) | Add a worked example before the problems | Add scaffolding (hints, break problems into smaller steps)",24,15,0,yes,gemini-2.5-flash
+2026-12-03T10:53:46,French Rev Quiz Version 2,Blue,history,Add a worked example before the problems | Make the problems one level easier (difficulty 3 → 2) | Cut most of the text (reading load 5 → 3),25,6,10,yes,gemini-2.5-flash
+2026-12-03T11:18:07,French Rev Quiz Version 2,Green,history,"Add scaffolding (hints, break problems into smaller steps) | Add a worked example before the problems | Give immediate feedback (auto-check or check each answer in class)",25,5,0,yes,gemini-2.5-flash

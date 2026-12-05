@@ -1,6 +1,6 @@
 # Validation report — Grade 9 classroom twin
 
-Generated 2026-12-03. No student data was used: all students are synthetic, and the only real data are public, aggregate test results and blank assignments.
+Generated 2026-12-05. No student data was used: all students are synthetic, and the only real data are public, aggregate test results and blank assignments.
 
 ## 1. Realistic synthetic students
 
@@ -38,20 +38,21 @@ Not run yet: 0 complete item(s) in validation/naep_items.csv (need at least 5, a
 
 ## 3. AI assignment reader
 
-1 assignment file(s) read. The AI reads each assignment twice; "two AI reads agree" is how often both reads gave the same answer. "Teacher fixed it" is how often a teacher changed the AI's automatic setting (version 3 and later).
+3 assignment file(s) read. The AI reads each assignment twice; "two AI reads agree" is how often both reads gave the same answer. "Teacher fixed it" is how often a teacher changed the AI's automatic setting (version 3 and later).
 
 | setting | assignments | two AI reads agree | needed a check | teacher fixed it |
 |---|---|---|---|---|
-| difficulty | 1 | 100% | 0% | 0% |
-| feedback | 1 | 100% | 0% | 0% |
-| group_work | 1 | 100% | 0% | 0% |
-| item_type | 1 | 100% | 0% | 0% |
-| scaffolded | 1 | 0% | 100% | 0% |
-| skills | 1 | 100% | 0% | 0% |
-| steps | 1 | 100% | 0% | 0% |
-| targets_misconceptions | 1 | 100% | 0% | 0% |
-| vocab_load | 1 | 100% | 0% | 0% |
-| worked_examples | 1 | 100% | 0% | 0% |
+| difficulty | 3 | 100% | 0% | 0% |
+| feedback | 3 | 100% | 0% | 0% |
+| group_work | 3 | 100% | 0% | 0% |
+| item_type | 3 | 100% | 0% | 0% |
+| math_demand | 1 | 100% | 0% | 0% |
+| scaffolded | 3 | 75% | 25% | 0% |
+| skills | 2 | 100% | 0% | 0% |
+| steps | 3 | 100% | 0% | 0% |
+| targets_misconceptions | 2 | 100% | 0% | 0% |
+| vocab_load | 3 | 100% | 0% | 0% |
+| worked_examples | 3 | 100% | 0% | 0% |
 
 This measures consistency, not correctness: two reads can agree and both be wrong. The NAEP test (section 2) is the check against real results.
 

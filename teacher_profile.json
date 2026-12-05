@@ -64,6 +64,53 @@
         }
       ],
       "note": ""
+    },
+    {
+      "date": "2026-12-03T10:44:18",
+      "assignment": "French Rev Quiz Version 2",
+      "decisions": [
+        {
+          "setting": "feedback",
+          "change": "Give immediate feedback (auto-check or check each answer in class)",
+          "accepted": true
+        },
+        {
+          "setting": "feedback",
+          "change": "Provide an answer key at the end",
+          "accepted": false
+        },
+        {
+          "setting": "worked_examples",
+          "change": "Add a worked example before the problems",
+          "accepted": true
+        },
+        {
+          "setting": "scaffolded",
+          "change": "Add scaffolding (hints, break problems into smaller steps)",
+          "accepted": true
+        },
+        {
+          "setting": "reading_load",
+          "change": "Cut most of the text (reading load 5 \u2192 3)",
+          "accepted": false
+        },
+        {
+          "setting": "reading_load",
+          "change": "Simplify the wording (reading load 5 \u2192 4)",
+          "accepted": false
+        },
+        {
+          "setting": "group_work",
+          "change": "Have students work with a partner or group",
+          "accepted": false
+        },
+        {
+          "setting": "vocab_load",
+          "change": "Define the technical terms (word bank or glossary; vocabulary 3 \u2192 2)",
+          "accepted": false
+        }
+      ],
+      "note": ""
     }
   ],
   "skipped_setup": false

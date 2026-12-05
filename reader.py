@@ -9,7 +9,7 @@ as ...") and may fix anything, but never has to rate the assignment.
 
 Run:
     python3 reader.py my_assignment.pdf
-    python3 reader.py design_brief.pdf --subject engineering
+    python3 reader.py design_brief.pdf --subject engineering --grade 10
     python3 reader.py worksheet1.pdf worksheet2.png --ai-only   (record AI answers only)
 
 Accuracy rules built in:
@@ -248,13 +248,35 @@ def _gemini_caller(key: str):
 
 
 TRANSCRIBE_PROMPT = ("Transcribe all text in this assignment exactly as written, line by line. "
-                     "Write math as plain text (e.g., 3(x - 2) = 2x + 4). Do not add, fix, or "
-                     "summarize anything. Output only the transcription.")
+                     "Write math as plain text (e.g., 3(x - 2) = 2x + 4). Where the page shows a coordinate "
+                     "grid or blank graph for students, write [GRID x -6 to 6, y -6 to 6] on its own line, using "
+                     "the numbers on its axes. Do not add, fix, or summarize anything. Output only the transcription.")
 
 
 def get_text(path: Path, ask_ai) -> tuple[str, str]:
     """Returns (text, how it was obtained)."""
     suffix = path.suffix.lower()
+    if suffix == ".docx":
+        from docx import Document
+        from docx.table import Table
+        from docx.text.paragraph import Paragraph
+        doc = Document(str(path))
+        parts = []
+        for el in doc.element.body.iterchildren():          # paragraphs and tables in page order
+            if el.tag.endswith("}p"):
+                parts.append(Paragraph(el, doc).text)
+            elif el.tag.endswith("}tbl"):
+                for row in Table(el, doc).rows:
+                    cells = []
+                    for c in row.cells:
+                        if c.text.strip() and (not cells or cells[-1] != c.text.strip()):   # merged cells repeat
+                            cells.append(c.text.strip())
+                    parts.append(" | ".join(cells))
+        text = "\n".join(x for x in parts if x.strip())
+        if len(text.split()) >= 20:
+            pictures = len(doc.inline_shapes)
+            return text, ("Word file" + (f" ({pictures} picture(s) not read)" if pictures else ""))
+        raise ReaderError(f"{path.name}: almost no text in this Word file. Save it as a PDF and upload that.")
     if suffix == ".txt":
         return path.read_text(errors="ignore"), "text file"
     if suffix == ".pdf":
@@ -288,13 +310,17 @@ def _syllables(word: str) -> int:
     return max(1, n)
 
 
-def reading_stats(text: str) -> dict:
+def reading_stats(text: str, grade: int = 9) -> dict:
+    """Reading load 1-5 from the Flesch-Kincaid grade of the text, RELATIVE to the class grade.
+    For Grade 9: up to grade 3 text = 1, 5 = 2, 7 = 3, 9 = 4, above 9 = 5. Each grade higher or lower
+    moves every cut-off by one grade. [ASSUMPTION: the cut-offs are ours.]"""
     words = re.findall(r"[A-Za-z][A-Za-z']*", text)
     sentences = max(1, len(re.findall(r"[.!?]+(\s|$)", text)) or 1)
     n = max(1, len(words))
     fk = 0.39 * (n / sentences) + 11.8 * (sum(_syllables(w) for w in words) / n) - 15.59
     fk = round(max(0.0, fk), 1)
-    load = 1 if fk <= 3 else 2 if fk <= 5 else 3 if fk <= 7 else 4 if fk <= 9 else 5
+    sh = grade - 9
+    load = 1 if fk <= 3 + sh else 2 if fk <= 5 + sh else 3 if fk <= 7 + sh else 4 if fk <= 9 + sh else 5
     if len(words) > 600:
         load = min(5, load + 1)
     if len(words) < 60:
@@ -306,14 +332,14 @@ def reading_stats(text: str) -> dict:
 # Asking the AI and checking its answers
 # ---------------------------------------------------------------------------
 
-def build_prompt(text: str, subject: str = "math") -> str:
+def build_prompt(text: str, subject: str = "math", grade: int = 9, language: str = "") -> str:
     pk = subjects.pack(subject)
     wanted = settings_for(subject)
     diff = "\n".join(f"  {k}: {v}" for k, v in difficulty_rubric(subject).items())
     steps = "\n".join(f"  {k}: {v}" for k, v in STEPS_RUBRIC.items())
     vocab = "\n".join(f"  {k}: {v}" for k, v in VOCAB_RUBRIC.items())
-    parts = [f"""You are rating a blank student assignment for a teacher. Subject: {pk['label']}.
-Use ONLY the assignment text below.
+    parts = [f"""You are rating a blank student assignment for a teacher. Subject: {pk['label']}. Class: Grade {grade}.
+"Grade level" in the rubric means Grade {grade}.{f" Target language: {language}. Rate difficulty and vocabulary for a {language} learner at this grade." if language else ""} Use ONLY the assignment text below.
 
 RULES
 - Pick values only from the allowed lists.
@@ -329,7 +355,7 @@ SETTINGS"""]
         skills = "\n".join(f"  {k}: {v[0]}" for k, v in cal.SKILLS.items())
         parts.append(f"skills: one or more of these Algebra 1 skills, each with its own quote of a task that uses it:\n{skills}")
         shape["skills"] = '[{"value": "...", "evidence": "..."}]'
-    parts.append(f"difficulty (1-5), judged from the hardest typical problem, quote that problem:\n{diff}")
+    parts.append(f"difficulty (1-5), judged from the hardest typical problem, quote that problem:\n{diff}")  # see README "How difficulty is decided"
     parts.append(f"steps (1-5), quote a representative problem:\n{steps}")
     parts.append(f"vocab_load (1-5): technical vocabulary a student must know (examples for this subject: "
                  f"{pk['vocab_examples']}). Quote the hardest technical phrase:\n{vocab}")
@@ -506,22 +532,27 @@ def write_log(rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def analyze(path: Path, ask_ai, subject: str = "math") -> dict:
+def analyze(path: Path, ask_ai, subject: str = "math", grade: int = 9, language: str = "") -> dict:
     """Get the text, compute reading load, read twice with AI, check everything.
     Returns dict(text, how, stats, subject, combined)."""
     subject = subjects.canonical(subject)
     text, how = get_text(path, ask_ai)
     if len(text.split()) < 5:
         raise ReaderError(f"{path.name}: almost no text found.")
-    return analyze_text(text, how, ask_ai, subject)
+    return analyze_text(text, how, ask_ai, subject, grade, language)
 
 
-def analyze_text(text: str, how: str, ask_ai, subject: str = "math") -> dict:
-    stats = reading_stats(text)
-    prompt = build_prompt(text, subject)
+def analyze_text(text: str, how: str, ask_ai, subject: str = "math", grade: int = 9, language: str = "") -> dict:
+    stats = reading_stats(text, grade)
+    if subject == "world_language":
+        # The reading-level formula only works for English, so it isn't used on target-language text.
+        stats = dict(stats, reading_load=2, grade_level=None,
+                     note="not computed for world-language text (set to 2; fix it in tab 1 if needed)")
+    prompt = build_prompt(text, subject, grade, language)
     reads = [check_read(parse_json(ask_ai([{"type": "text", "text": prompt}])), text, subject)
              for _ in range(2)]
-    return dict(text=text, how=how, stats=stats, subject=subject, combined=combine_reads(*reads))
+    return dict(text=text, how=how, stats=stats, subject=subject, grade=grade, language=language,
+                combined=combine_reads(*reads))
 
 
 def auto_settings(result: dict) -> tuple[dict, list[str]]:
@@ -542,6 +573,10 @@ def auto_settings(result: dict) -> tuple[dict, list[str]]:
         if not any(f.startswith(LABELS["skills"]) for f in flags):
             flags.append(f"{LABELS['skills']}: none found. Please pick at least one.")
     final["reading_load"] = result["stats"]["reading_load"]
+    final["grade"] = result.get("grade", 9)
+    final["language"] = result.get("language", "")
+    if result["stats"].get("note"):
+        flags.append(f"Reading load: {result['stats']['note']}.")
     final.setdefault("homework", False)
     final.setdefault("requires_internet", False)
     return final, flags
@@ -561,9 +596,19 @@ def _nice_note(note: str) -> str:
     return note.replace("quote NOT found in assignment (rejected)", "its quote is not in the assignment, so it was dropped")
 
 
+def draft_criteria(description: str, subject: str, grade: int, ask_ai) -> str:
+    """AI drafts 3-6 success criteria for a custom assignment type. The teacher edits and approves
+    them; they are saved with the assignment as labels and never change a prediction."""
+    prompt = (f"A Grade {grade} {subjects.label(subject)} teacher describes a custom assignment type: "
+              f"\"{description}\".\nWrite 3 to 6 short, observable success criteria a teacher could grade, "
+              "one per line, starting each with '- '. No preamble, no student information.")
+    return ask_ai([{"type": "text", "text": prompt}]).strip()
+
+
 def summary_line(final: dict) -> str:
     """One line: 'Algebra 1 · Solving linear equations · difficulty 3 of 5 · ...'"""
-    parts = [subjects.label(final["subject"])]
+    parts = [f"Grade {final.get('grade', 9)}", subjects.label(final["subject"])
+             + (f" ({final['language']})" if final.get("language") else "")]
     if final.get("skills"):
         parts.append(", ".join(cal.SKILLS[k][0] for k in final["skills"]))
     parts += [f"difficulty {final['difficulty']} of 5", f"{final['steps']} step(s) per problem",
@@ -572,13 +617,17 @@ def summary_line(final: dict) -> str:
         parts.append(f"math demand {final['math_demand']}")
     parts.append("multiple choice" if final.get("item_type") == "mc" else "open response")
     for k, word in (("scaffolded", "scaffolded"), ("worked_examples", "worked examples"),
-                    ("group_work", "group work"), ("homework", "homework"), ("requires_internet", "needs internet")):
+                    ("group_work", "group work"), ("homework", "homework"), ("requires_internet", "needs internet"),
+                    ("glossary", "word bank"), ("graded", "graded test/quiz")):
         if final.get(k):
             parts.append(word)
     if final.get("feedback", "none") != "none":
         parts.append(f"feedback: {final['feedback']}")
     if final.get("targets_misconceptions"):
         parts.append(f"targets {len(final['targets_misconceptions'])} misconception(s)")
+    if final.get("taught") and final["taught"] != "taught":
+        parts.append({"not_yet": "not yet taught", "being_taught": "being taught now",
+                      "review": "review"}.get(final["taught"], final["taught"]))
     return " · ".join(parts)
 
 
@@ -599,7 +648,7 @@ def save_result(file_name: str, result: dict, name: str | None, final: dict | No
     rl_final = str(final.get("reading_load", stats["reading_load"])) if final else ""
     rows.append(dict(date=today, file=file_name, subject=result["subject"], setting="reading_load",
                      ai_read1="", ai_read2="", ai_answer=str(stats["reading_load"]),
-                     evidence=f"computed: {stats['word_count']} words, grade {stats['grade_level']}",
+                     evidence=stats.get("note") or f"computed: {stats['word_count']} words, grade {stats['grade_level']}",
                      status="COMPUTED", teacher_final=rl_final,
                      teacher_changed=("yes" if final and rl_final != str(stats["reading_load"]) else "no")
                      if final else "", model="(program)"))
@@ -661,9 +710,10 @@ def source_text(a_name: str) -> str | None:
     return p.read_text() if p.exists() else None
 
 
-def read_assignment(path: Path, ask_ai, subject: str = "math", save: bool = True) -> Assignment | None:
+def read_assignment(path: Path, ask_ai, subject: str = "math", save: bool = True,
+                    grade: int = 9) -> Assignment | None:
     """Terminal version: read, fill settings automatically, print the summary."""
-    result = analyze(path, ask_ai, subject)
+    result = analyze(path, ask_ai, subject, grade)
     final, flags = auto_settings(result)
     print(f"\n{path.name}: read via {result['how']}.")
     print("AI read this as: " + summary_line(final))
@@ -688,9 +738,19 @@ def main(argv=None):
         del args[i:i + 2]
         if subjects.canonical(subject) not in SUBJECTS:
             sys.exit(f"--subject must be one of: {', '.join(SUBJECTS)}")
+    grade = cal.DEFAULT_GRADE
+    if "--grade" in args:
+        i = args.index("--grade")
+        try:
+            grade = int(args[i + 1])
+        except (IndexError, ValueError):
+            grade = 0
+        del args[i:i + 2]
+        if grade not in cal.GRADES:
+            sys.exit(f"--grade must be one of: {', '.join(map(str, cal.GRADES))}")
     files = [Path(a) for a in args if a != "--ai-only"]
     if not files:
-        sys.exit("Usage: python3 reader.py ASSIGNMENT_FILE [more files] [--subject NAME] [--ai-only]")
+        sys.exit("Usage: python3 reader.py ASSIGNMENT_FILE [more files] [--subject NAME] [--grade N] [--ai-only]")
     missing = [f for f in files if not f.exists()]
     if missing:
         sys.exit("File not found: " + ", ".join(map(str, missing)))
@@ -698,7 +758,7 @@ def main(argv=None):
         ask_ai = make_ai_caller()
         for f in files:
             try:
-                read_assignment(f, ask_ai, subject, save=not ai_only)
+                read_assignment(f, ask_ai, subject, save=not ai_only, grade=grade)
             except ReaderError as e:
                 print(f"Skipped: {e}")
     except ReaderError as e:

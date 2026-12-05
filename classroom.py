@@ -7,7 +7,7 @@ room (whiteboard + teacher desk) is at the far end of the y-axis.
 
 Version 3: two ways to re-seat the class for an assignment —
   seat_in_groups()   students who get the same version sit together (by color)
-  seat_front_first() preferential seating: lowest predicted gain nearest the teacher
+  seat_front_first() preferential seating: farthest from the 80% target nearest the teacher
 and color_by="version" in build_figure(). Seating does not change any prediction:
 the model has no rule for where a student sits.
 """
@@ -21,6 +21,18 @@ import plotly.graph_objects as go
 
 import calibration as cal
 from students import Student
+
+
+# Desk colors for predictions: bands around the 80% target (Rosenshine, 2012). [SETTING]
+BANDS = [(0.50, "#C0392B", "Below 50% correct"), (0.70, "#E08E2B", "50-69% correct"),
+         (0.90, "#2E8B57", "70-90% correct (target zone)"), (1.01, "#3A6EA5", "Above 90% correct")]
+
+
+def band(p: float) -> tuple[str, str]:
+    for top, color, label in BANDS:
+        if p < top:
+            return color, label
+    return BANDS[-1][1], BANDS[-1][2]
 
 
 class ChartMismatch(ValueError):
@@ -103,16 +115,15 @@ class Classroom:
         Only desk_number and student_id are read back; other columns are there to help decide."""
         with open(path, "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["desk_number", "student_id", "avg_score", "math", "reading",
-                        "ell", "iep", "self_efficacy", "math_anxiety", "belonging"])
+            w.writerow(["desk_number", "student_id", "name", "grade", "math_percentile", "reading_percentile",
+                        "flags"])
             for d in sorted(self.desks, key=lambda d: d.number):
                 s = d.student
                 if s is None:
-                    w.writerow([d.number, "", "", "", "", "", "", "", ""])
+                    w.writerow([d.number, "", "", "", "", "", ""])
                 else:
-                    w.writerow([d.number, s.student_id, s.scores.average, s.scores.math, s.scores.reading,
-                                s.ses.english_language_learner, s.profile.has_iep,
-                                s.traits.self_efficacy, s.traits.math_anxiety, s.traits.belonging])
+                    w.writerow([d.number, s.student_id, s.display_name, s.grade, s.scores.math, s.scores.reading,
+                                " ".join(s.flags())])
 
     def seat_from_chart(self, students: list[Student], path) -> None:
         """Seat students from a teacher-edited CSV (columns: desk_number, student_id).
@@ -196,31 +207,23 @@ class Classroom:
 
         red_green = [[0, "rgb(220,80,90)"], [1, "rgb(0,220,90)"]]
         if color_by == "average":
-            scale = dict(cmin=55, cmax=95, title="Avg test<br>score")
-        elif color_by == "prediction":
-            scale = dict(cmin=0, cmax=3, title="Predicted<br>gain (pts)")
-        else:
-            scale = None
-
-        if scale:   # gradient color bar on the right
             items.append(go.Scatter3d(
                 x=[None], y=[None], z=[None], mode="markers", showlegend=False, hoverinfo="skip",
-                marker=dict(color=[scale["cmin"]], colorscale=red_green, cmin=scale["cmin"],
-                            cmax=scale["cmax"], showscale=True,
-                            colorbar=dict(title=scale["title"], thickness=18, len=0.6, x=0.98)),
+                marker=dict(color=[0], colorscale=red_green, cmin=0, cmax=100, showscale=True,
+                            colorbar=dict(title="Avg national<br>percentile", thickness=18, len=0.6, x=0.98)),
             ))
+        elif color_by == "prediction":
+            items += [item(label, color) for _, color, label in BANDS]
         elif color_by == "version" and version_colors:
             items += [item(f"Version: {name}", hexcode) for name, hexcode in version_colors.items()]
-        elif color_by == "ses":
-            items += [item("Desk: low income", "#d9534f"), item("Desk: middle income", "#f0ad4e"),
-                      item("Desk: high income", "#5cb85c")]
         else:
             items.append(item("Student desk", "#4a7ab5"))
         return items
 
     def build_figure(self, color_by: str = "average", predictions=None, title_note: str = "",
-                     version_of: dict | None = None, version_colors: dict | None = None) -> go.Figure:
-        """color_by: 'average' (test score), 'ses' (income band), 'prediction', 'version', or 'none'.
+                     version_of: dict | None = None, version_colors: dict | None = None,
+                     grade_label: str | None = None) -> go.Figure:
+        """color_by: 'average' (test score), 'prediction', 'version', or 'none'.
         For 'prediction', pass a DataFrame from assignments.predict_class().
         For 'version', pass version_of {student_id: version name} and version_colors {name: hex}."""
         pred = {} if predictions is None else predictions.set_index("student_id").to_dict("index")
@@ -232,43 +235,31 @@ class Classroom:
             self._box(ROOM_W - 9, ROOM_D - 5, 0, 5, 2.5, 2.6, "#6b4f3a", "Teacher desk"),
         ]
 
-        ses_colors = {"low": "#d9534f", "middle": "#f0ad4e", "high": "#5cb85c"}
         for d in self.desks:
             s = d.student
             if s is None:
                 color, hover = "#bbbbbb", f"Desk {d.number}<br>(empty)"
             else:
+                flags = " · ".join(s.flags())
                 if color_by == "average":
-                    t = max(0, min(1, (s.scores.average - 55) / 40))   # 55→red, 95→green
+                    t = max(0, min(1, s.scores.average / 100))
                     color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
                 elif color_by == "prediction" and s.student_id in pred:
-                    t = max(0, min(1, pred[s.student_id]["expected_gain"] / 3))   # 0→red, 3+→green
-                    color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
+                    color = band(pred[s.student_id]["pct_correct"])[0]
                 elif color_by == "version" and version_of and s.student_id in version_of:
                     color = (version_colors or {}).get(version_of[s.student_id], "#4a7ab5")
-                elif color_by == "ses":
-                    color = ses_colors[s.ses.household_income_band]
                 else:
                     color = "#4a7ab5"
-                hover = (f"<b>Desk {d.number} — {s.student_id}</b><br>"
-                         f"Avg score: {s.scores.average}<br>"
-                         f"Reading {s.scores.reading} · Math {s.scores.math}<br>"
-                         f"Science {s.scores.science} · Writing {s.scores.writing}<br>"
-                         f"Income band: {s.ses.household_income_band} · FRL: {s.ses.free_reduced_lunch}<br>"
-                         f"ELL: {s.ses.english_language_learner} · IEP: {s.profile.has_iep}<br>"
-                         f"Attendance: {s.profile.attendance_rate:.0%}<br>"
-                         f"Confidence {s.traits.self_efficacy} · Math anxiety {s.traits.math_anxiety} · "
-                         f"Belonging {s.traits.belonging}<br>"
-                         f"Persistence {s.traits.persistence} · Help-seeking {s.traits.help_seeking}<br>"
-                         f"Misconceptions: {len(s.misconceptions)}")
+                hover = (f"<b>Desk {d.number} — {s.display_name}</b><br>Grade {s.grade}"
+                         + (f"<br>Flags: {flags}" if flags else ""))
                 if version_of and s.student_id in version_of:
                     hover += f"<br><b>Version: {version_of[s.student_id]}</b>"
                 if s.student_id in pred:
                     p = pred[s.student_id]
-                    rng = (f" (range {p['gain_low']}-{p['gain_high']})" if "gain_low" in p else "")
-                    hover += (f"<br><b>Predicted gain: +{p['expected_gain']}{rng}</b><br>"
-                              f"Predicted correct: {p['pct_correct']:.0%} · completion {p['completion_prob']:.0%}"
+                    rng = (f" (likely {p['pct_low']:.0%}-{p['pct_high']:.0%})" if "pct_low" in p else "")
+                    hover += (f"<br><b>Predicted correct: {p['pct_correct']:.0%}{rng}</b>"
                               f"<br>{p['why'].replace('; ', '<br>')}")
+                hover += "<br><i>Desk lookup (below the room) shows scores and IEP/504/EL status.</i>"
             # desktop + chair
             traces.append(self._box(d.x - DESK_W/2, d.y - DESK_D/2, DESK_H - 0.15, DESK_W, DESK_D, 0.15,
                                     color, f"Desk {d.number}", hover))
@@ -279,7 +270,8 @@ class Classroom:
         # floating ID labels above desks
         traces.append(go.Scatter3d(
             x=[d.x for d in self.desks], y=[d.y for d in self.desks], z=[DESK_H + 0.8] * len(self.desks),
-            mode="text", text=[d.student.student_id if d.student else f"#{d.number}" for d in self.desks],
+            mode="text", text=[(d.student.name.split()[0] + (" ⚑" if d.student.flags() else ""))
+                               if d.student else f"#{d.number}" for d in self.desks],
             textfont=dict(size=10, color="#222"), hoverinfo="skip", showlegend=False,
         ))
 
@@ -287,7 +279,7 @@ class Classroom:
 
         fig = go.Figure(traces)
         fig.update_layout(
-            title=f"{cal.GRADE_LABEL} classroom — {len(self.desks)} desks (colored by: {color_by}){title_note}",
+            title=f"{grade_label or cal.GRADE_LABEL} classroom — {len(self.desks)} desks (colored by: {color_by}){title_note}",
             scene=dict(
                 xaxis=dict(range=[-1, ROOM_W + 1], title="width (ft)"),
                 yaxis=dict(range=[-1, ROOM_D + 1], title="depth (ft)"),

@@ -4,8 +4,8 @@ learning gain in ONE synthetic class.  (New in version 2.4.)
 
 How it works, in plain language:
   1. List every change a teacher could make to the assignment (add scaffolding,
-     add worked examples, give immediate feedback, target a misconception the
-     class holds, simplify the wording, make it one level easier or harder, ...).
+     add worked examples, give immediate feedback, add a word bank, make it one
+     level easier or harder, ...).
   2. Run the SAME prediction rules (assignments.py) on the SAME students for every
      change and every combination of up to 3 changes.
   3. Rank them by the teacher's goal (see GOALS below).
@@ -13,6 +13,12 @@ How it works, in plain language:
      re-tested 200 times with every weight shifted up to ±40% (the same method
      used for the "likely range"). A suggestion "holds up" only if it beats the
      original in at least 80% of those re-tests.
+
+Version 4: the goal is to bring students closer to the 80% success target
+(Rosenshine, 2012). The re-tests draw every sourced value from its published range
+(calibration.RANGES). Only changes that move a number in the version 4 model are
+tried: difficulty, scaffolding, worked examples, immediate feedback, group work, a
+word bank, and (non-math subjects) the math load.
 
 Nothing here changes how predictions are made. The AI is not used.
 Suggestions are estimates from assumed rules, to support — not replace — the
@@ -27,7 +33,6 @@ demand of non-math tasks; reasons use the 80% success target from calibration.py
 from __future__ import annotations
 
 import random
-from collections import Counter
 from dataclasses import dataclass, replace
 from itertools import combinations
 
@@ -47,16 +52,16 @@ ROBUST_SEED = 7                        # same seed as predict_class → repeatab
 
 # The three ways to define "maximum learning gain for the class".
 GOALS = {
-    "average": "Highest average gain for the whole class",
-    "reach": "Most students gaining at least 1 point",
-    "lowest5": "Biggest gains for the 5 students who need attention first",
+    "average": "Whole class as close to 80% correct as possible (average)",
+    "reach": "Most students in the 70-90% zone",
+    "lowest5": "The 5 students farthest from 80% move closest",
 }
-GOAL_UNITS = {"average": "points", "reach": "students", "lowest5": "points"}
+GOAL_UNITS = {"average": "points from 80%", "reach": "students in the zone", "lowest5": "points from 80%"}
 
 
 def fmt(x: float, goal: str, sign: bool = False) -> str:
     """Whole students for the 'reach' goal, two decimals for points."""
-    f = ("{:+.0f}" if sign else "{:.0f}") if goal == "reach" else ("{:+.2f}" if sign else "{:.2f}")
+    f = ("{:+.0f}" if sign else "{:.0f}") if goal == "reach" else ("{:+.1f}" if sign else "{:.1f}")
     return f.format(x)
 
 
@@ -65,7 +70,7 @@ def goal_score(gains: list[float], goal: str) -> float:
     if goal == "average":
         return sum(gains) / len(gains)
     if goal == "reach":
-        return float(sum(g >= 1.0 for g in gains))          # number of students
+        return float(sum(g >= -10.0 for g in gains))        # students within 10 points of 80%
     if goal == "lowest5":
         low = sorted(gains)[:5]
         return sum(low) / len(low)
@@ -92,8 +97,10 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
 
     Not tried on purpose:
       * changing the skills (that changes WHAT is taught, not how);
-      * switching to multiple choice (the model's guessing floor would raise
-        "percent correct" without real learning, so it could fool the search).
+      * switching to multiple choice (the guessing floor would raise "percent
+        correct" without real learning, so it could fool the search);
+      * reading load, steps, homework vs. class, internet: they are flags only in
+        version 4 (no published size), so they cannot be ranked.
     """
     ch: list[Change] = []
     if not a.scaffolded:
@@ -108,47 +115,20 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
     if a.feedback == "none":
         ch.append(Change("feedback", "Provide an answer key at the end", {"feedback": "end"}))
 
-    # misconceptions this class actually holds, in the assignment's skills
-    counts = Counter(m for s in students for m in s.misconceptions
-                     if cal.MISCONCEPTIONS[m][0] in a.skills and m not in a.targets_misconceptions)
-    for m, _ in counts.most_common(2):
-        ch.append(Change(f"misconception:{m}",
-                         f"Add a problem that confronts the misconception “{_misc_name(m)}”",
-                         {"targets_misconceptions": a.targets_misconceptions + [m]}))
-
     if a.difficulty > 1:
         ch.append(Change("difficulty", f"Make the problems one level easier (difficulty {a.difficulty} → "
                                        f"{a.difficulty - 1})", {"difficulty": a.difficulty - 1}))
     if a.difficulty < 5:
         ch.append(Change("difficulty", f"Make the problems one level harder (difficulty {a.difficulty} → "
                                        f"{a.difficulty + 1})", {"difficulty": a.difficulty + 1}))
-    if a.steps > 1:
-        ch.append(Change("steps", f"Shorten the problems (steps {a.steps} → {a.steps - 1})",
-                         {"steps": a.steps - 1}))
-    if a.reading_load > 1:
-        ch.append(Change("reading_load", f"Simplify the wording (reading load {a.reading_load} → "
-                                         f"{a.reading_load - 1})", {"reading_load": a.reading_load - 1}))
-    if a.reading_load > 2:
-        ch.append(Change("reading_load", f"Cut most of the text (reading load {a.reading_load} → "
-                                         f"{a.reading_load - 2})", {"reading_load": a.reading_load - 2}))
-    if a.vocab_load > 1:
-        ch.append(Change("vocab_load", f"Define the technical terms (word bank or glossary; vocabulary "
-                                       f"{a.vocab_load} → {a.vocab_load - 1})", {"vocab_load": a.vocab_load - 1}))
+    if not a.glossary and any(st.ses.english_language_learner for st in students):
+        ch.append(Change("glossary", "Add a word bank / glossary of the technical terms", {"glossary": True}))
     if not subjects.pack(a.subject)["math_is_the_subject"] and a.math_demand > 1:
         ch.append(Change("math_demand", f"Lower the math load (give the formula or a worked calculation; math "
                                         f"demand {a.math_demand} → {a.math_demand - 1})",
                          {"math_demand": a.math_demand - 1}))
-    if a.group_work:
-        ch.append(Change("group_work", "Have students work on their own instead of in groups",
-                         {"group_work": False}))
-    else:
+    if not a.group_work:
         ch.append(Change("group_work", "Have students work with a partner or group", {"group_work": True}))
-    if a.homework:
-        ch.append(Change("homework", "Do it in class instead of as homework",
-                         {"homework": False, "requires_internet": False}))
-        if a.requires_internet:
-            ch.append(Change("requires_internet", "Offer a paper version (no internet needed at home)",
-                             {"requires_internet": False}))
     return ch
 
 
@@ -173,17 +153,12 @@ def check_choice(changes: list[Change]) -> str:
     dup = sorted({x for x in settings if settings.count(x) > 1})
     if dup:
         return "Pick only one change for: " + ", ".join(d.replace("_", " ") for d in dup) + "."
-    if "homework" in settings and "requires_internet" in settings:
-        return "“Do it in class” already removes the internet need; pick one of the two."
     return ""
 
 
 def _compatible(changes) -> bool:
     settings = [c.setting for c in changes]
-    if len(set(settings)) < len(settings):
-        return False
-    # "do it in class" already removes the internet need
-    return not ("homework" in settings and "requires_internet" in settings)
+    return len(set(settings)) == len(settings)
 
 
 # ---------------------------------------------------------------------------
@@ -192,56 +167,32 @@ def _compatible(changes) -> bool:
 
 def reason(c: Change, students: list[Student], a: Assignment, before: pd.DataFrame) -> str:
     n = len(students)
-
-    def mastery(s):
-        return sum(s.knowledge[k] for k in a.skills) / len(a.skills) if a.skills else 0.5
     avg_correct = before["pct_correct"].mean() * 100
+    below = int((before["pct_correct"] < 0.5).sum())
     peak = f"{cal.MODEL_WEIGHTS['best_success_rate']:.0%}"
-    if c.setting == "scaffolded":
-        hard = int((before["pct_correct"] < 0.6).sum())
-        iep = sum(s.profile.has_iep for s in students)
-        return (f"{hard} of {n} students find this task above their level; hints help them succeed"
-                + (f", and the {iep} student(s) with an IEP are more likely to finish." if iep else "."))
-    if c.setting == "worked_examples":
-        k = sum(mastery(s) < 0.5 for s in students)
-        return f"{k} of {n} students have not learned these skills yet (knowledge below 50%)."
+    each = cal.MODEL_WEIGHTS["support_each_sd"]
+    if c.setting in ("scaffolded", "worked_examples"):
+        what = "Scaffolding" if c.setting == "scaffolded" else "A worked example"
+        return (f"{below} of {n} students are predicted below 50% correct. {what} helps students who are not yet "
+                f"succeeding (Kalyuga et al., 2003); size {each:.2f} SD per support (Lortie-Forgues & Inglis, 2019).")
     if c.setting == "feedback":
-        return ("Feedback while working raises what students learn from each problem (assumed +30%)."
-                if c.edits["feedback"] == "immediate" else
-                "Checking answers at the end adds a little learning (assumed +10%).")
-    if c.setting.startswith("misconception:"):
-        m = c.setting.split(":", 1)[1]
-        k = sum(m in s.misconceptions for s in students)
-        return f"{k} of {n} students hold this misconception."
+        return (f"Immediate feedback counts as one support for every student ({each:.2f} SD; feedback effect "
+                f"direction: Hattie & Timperley, 2007; size: Lortie-Forgues & Inglis, 2019).")
+    if c.setting == "group_work":
+        return f"Group work counts as one support for every student ({each:.2f} SD; Lortie-Forgues & Inglis, 2019)."
+    if c.setting == "glossary":
+        k = sum(s.ses.english_language_learner for s in students)
+        return (f"{k} English learner(s) in the class. Word banks/glossaries were among the accommodations that "
+                f"helped English learners in Kieffer et al. (2009); size {each:.2f} SD.")
     if c.setting == "difficulty":
         if c.edits["difficulty"] < a.difficulty:
-            return (f"The class is predicted to get only {avg_correct:.0f}% correct; "
-                    f"students learn most when they get about {peak} right (Rosenshine, 2012).")
-        return (f"The class is predicted to get {avg_correct:.0f}% correct; a harder version leaves "
-                f"more to learn (learning peaks near {peak} right).")
-    if c.setting == "steps":
-        k = sum(s.traits.persistence < 3 for s in students)
-        return f"{k} of {n} students give up more easily on long problems."
-    if c.setting == "vocab_load":
-        k = sum(s.ses.english_language_learner or s.scores.reading < 65 for s in students)
-        return f"{k} of {n} students are English learners or weaker readers; unfamiliar technical words slow them most."
+            return (f"The class is predicted to get {avg_correct:.0f}% correct; the target is about {peak} "
+                    f"(Rosenshine, 2012). Difficulty levels come from NAEP item statistics.")
+        return (f"The class is predicted to get {avg_correct:.0f}% correct, above the {peak} target "
+                f"(Rosenshine, 2012); a harder version gives more challenge.")
     if c.setting == "math_demand":
-        k = sum(s.scores.math < 65 for s in students)
-        anx = sum(s.traits.math_anxiety > 3 for s in students)
-        return f"{k} of {n} students struggle in math and {anx} have high math anxiety; the math is not the point of this task."
-    if c.setting == "reading_load":
-        k = sum(s.ses.english_language_learner or s.scores.reading < 65 for s in students)
-        return f"{k} of {n} students are English learners or weaker readers."
-    if c.setting == "group_work":
-        hi = sum(s.traits.belonging >= 3 for s in students)
-        lo = sum(s.traits.belonging < 2.5 for s in students)
-        if c.edits["group_work"]:
-            return f"{hi} students feel part of the class and do better in groups; {lo} may do slightly worse."
-        return f"{lo} students with a low sense of belonging do slightly worse in groups."
-    if c.setting in ("homework", "requires_internet"):
-        k = sum(not s.ses.home_internet for s in students)
-        return (f"{k} student(s) have no home internet" if a.requires_internet else
-                "Some students have less help at home") + "; more students are likely to finish."
+        k = sum(s.scores.math < 25 for s in students)
+        return f"{k} of {n} students score below the 25th percentile in math; the math is not the point of this task."
     return ""
 
 
@@ -254,15 +205,15 @@ def _gains(students, a, w=cal.MODEL_WEIGHTS) -> list[float]:
 
 
 def _robustness(students, base: Assignment, new: Assignment, goal: str, draws) -> float:
-    """Share of the re-tests (weights varied ±40%) in which `new` beats `base`."""
+    """Share of the re-tests (sourced values drawn from their ranges) in which `new` beats `base`."""
     wins = sum(goal_score(_gains(students, new, w), goal) > goal_score(_gains(students, base, w), goal)
                for w in draws)
     return wins / len(draws)
 
 
 def _group_gaps(students, a) -> dict:
-    """Average gain of each support group minus everyone else (negative = group behind)."""
-    g = _gains(students, a)
+    """Average predicted % correct (points) of each support group minus everyone else (negative = behind)."""
+    g = [100 * predict_student(s, a).pct_correct for s in students]
     out = {}
     for key, test in (("free/reduced lunch", lambda s: s.ses.free_reduced_lunch),
                       ("English learners", lambda s: s.ses.english_language_learner),
@@ -344,7 +295,7 @@ def gap_sentences(rec: dict) -> list[str]:
         return out
     for group, before in rec["gaps_before"].items():
         after = rec["gaps_after"][group]
-        if abs(after - before) < 0.05:
+        if abs(after - before) < 0.5:
             verdict = "about the same"
         elif (before < 0) != (after < 0):
             verdict = "this group moves from behind to ahead" if after > 0 else \
@@ -353,7 +304,7 @@ def gap_sentences(rec: dict) -> list[str]:
             verdict = "gap narrows"
         else:
             verdict = "gap widens — check this" if after < 0 else "this group moves further ahead"
-        out.append(f"{group[0].upper() + group[1:]} vs. everyone else: {before:+.2f} → {after:+.2f} points ({verdict}).")
+        out.append(f"{group[0].upper() + group[1:]} vs. everyone else: {before:+.0f} → {after:+.0f} points of % correct ({verdict}).")
     return out
 
 
@@ -389,6 +340,6 @@ def print_report(students, a: Assignment, goal: str = "average") -> dict:
 if __name__ == "__main__":
     import main as samples
     from students import generate_class
-    cls = generate_class(samples.N_STUDENTS, seed=samples.SEED, profile=samples.CLASS_PROFILE)
+    cls = generate_class(samples.N_STUDENTS, seed=samples.SEED, school_type=samples.SCHOOL_TYPE)
     for g in GOALS:
         print_report(cls, samples.ORIGINAL, g)

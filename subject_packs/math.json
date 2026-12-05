@@ -1,6 +1,6 @@
 {
   "key": "math",
-  "label": "Algebra 1",
+  "label": "Math",
   "score_from": {
     "math": 1.0
   },
@@ -14,5 +14,6 @@
     "5": "Advanced/extension: proof or justification, open-ended modeling, or content beyond Algebra 1."
   },
   "vocab_examples": "slope, intercept, coefficient, variable, system, inequality",
-  "notes": "The only pack with a skill-by-skill layer and misconceptions (calibration.py SKILLS, MISCONCEPTIONS)."
+  "notes": "Skill-by-skill layer and misconceptions are Algebra I (calibration.py SKILLS, MISCONCEPTIONS).",
+  "math_notation": true
 }

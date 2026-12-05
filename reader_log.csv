@@ -21,3 +21,35 @@ date,file,subject,setting,ai_read1,ai_read2,ai_answer,evidence,status,teacher_fi
 2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,item_type,open,open,open,Show your calculation or explain why the slope is undefined.,OK,open,no,gemini-2.5-flash
 2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-2.5-flash
 2026-12-03,Algebra_I_Linear_Graphing_Worksheet.pdf,math,reading_load,,,2,"computed: 243 words, grade 3.1",COMPUTED,2,no,(program)
+2026-12-03,French Rev Quiz Version 2.pdf,history,difficulty,3,3,3,"How  were  the  Scientific  Revolution,  the  Enlightenment,  and  the  French  Revolution  connected?",OK,3,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,steps,1,1,1,Which  correctly  connects  the  scientist  with  his  contribution  to  the  Scientific  Revolution?,OK,1,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,vocab_load,3,3,3,Ancien  Regime,OK,3,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,math_demand,1,1,1,(not on the page),OK,1,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,scaffolded,no,no,no,(not on the page),OK,no,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,feedback,none,none,none,(not on the page),OK,none,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,group_work,no,no,no,(not on the page),OK,no,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,item_type,mc,mc,mc,QUIZ:  Unit  10  Revolutions  PART  I:  MULTIPLE  CHOICE,OK,mc,no,gemini-2.5-flash
+2026-12-03,French Rev Quiz Version 2.pdf,history,reading_load,,,5,"computed: 1500 words, grade 7.3",COMPUTED,5,no,(program)
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,skills,"graphing_lines, linear_equations, systems","graphing_lines, linear_equations, systems","graphing_lines, linear_equations, systems",9. Solve	the	equation:		−7(2𝑥−10)=4𝑥−10 | Write	the	equation	of	the	line	that	passes	through	the	following	points. | #10-12	Solve	the	system	algebraically.,OK,"graphing_lines, linear_equations, systems",no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,difficulty,3,3,3,9. Solve	the	equation:		−7(2𝑥−10)=4𝑥−10,OK,3,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,steps,3,3,3,9. Solve	the	equation:		−7(2𝑥−10)=4𝑥−10,OK,3,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,vocab_load,3,3,3,slope-intercept	form.,OK,3,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,scaffolded,no,no,no,(not on the page),OK,no,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,feedback,end,end,end,"Answers: 1. (0, -3), (5, -1) use Desmos or your TI84 Calculator to check your graph",OK,end,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,item_type,open,open,open,9. Solve	the	equation:		−7(2𝑥−10)=4𝑥−10,OK,open,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.8-flash
+2026-12-04,Mixed Review HW Unit 0 (1).pdf,math,reading_load,,,2,"computed: 198 words, grade 4.2",COMPUTED,2,no,(program)
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,skills,graphing_lines,"expressions, graphing_lines, linear_equations",graphing_lines,Write the equation of the line that passes through the following points.,CHECK,graphing_lines,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,difficulty,3,3,3,Write the equation of the line that passes through the following points. Simplify to write your equation in slope-intercept form.,OK,3,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,steps,3,3,3,Write the equation of the line that passes through the following points. Simplify to write your equation in slope-intercept form. Then graph the equation.,OK,3,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,vocab_load,3,3,3,"Standard form of a line: Given real constants A, B, and C",OK,3,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,scaffolded,no,no,no,(not on the page),OK,no,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,feedback,end,end,end,Answers: 1. a. y = mx + b b. y - y1 = m(x - x1),OK,end,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Give the general equation for three different forms of a line.,OK,open,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.8-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)

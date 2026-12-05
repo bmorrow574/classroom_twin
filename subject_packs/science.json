@@ -13,5 +13,6 @@
     "5": "Open inquiry; model building; evaluate competing explanations."
   },
   "vocab_examples": "hypothesis, variable, photosynthesis, velocity, molecule, equilibrium",
-  "notes": ""
+  "notes": "",
+  "math_notation": true
 }

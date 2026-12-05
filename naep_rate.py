@@ -56,7 +56,8 @@ def rate(item_id: str, year: str, grade: str, text: str, ask_ai) -> tuple[dict, 
     """AI rating of one question. Returns (row, flags). Does NOT save."""
     if len(text.split()) < 4:
         raise reader.ReaderError("Paste the full question text (at least a few words).")
-    result = reader.analyze_text(text, "pasted text", ask_ai, "math")
+    g = int(grade) if str(grade).strip().isdigit() and int(grade) in reader.cal.GRADES else 8
+    result = reader.analyze_text(text, "pasted text", ask_ai, "math", g)
     final, flags = reader.auto_settings(result)
     row = dict(item_id=str(item_id).strip(), year=str(year).strip(), grade=str(grade).strip(),
                description=" ".join(text.split())[:100], skills=";".join(final.get("skills", [])),

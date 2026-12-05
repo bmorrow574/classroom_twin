@@ -1,0 +1,85 @@
+{
+  "pooled_logit_rise": 0.405,
+  "pooled_logit_rise_test": 0.655,
+  "per_skill_replicates": false,
+  "source": "KDD Cup 2010 (Stamper et al., 2010); Algebra I 2005-06 + 2006-07 fit, 2008-09 test",
+  "method": "Same-student comparison: students with >= 11 tries on a skill; first-try success on tries 1-3 vs. tries 7-11; change on the log-odds scale.",
+  "practice_logit_rise": {
+    "exponents": 1.121,
+    "expressions": 0.159,
+    "fractions": 0.329,
+    "graphing_lines": 0.274,
+    "linear_equations": 0.733,
+    "proportional_reasoning": 0.115,
+    "systems": 0.145
+  },
+  "early_success": {
+    "exponents": 0.579,
+    "expressions": 0.534,
+    "fractions": 0.5,
+    "graphing_lines": 0.671,
+    "linear_equations": 0.742,
+    "proportional_reasoning": 0.666,
+    "systems": 0.713
+  },
+  "later_success": {
+    "exponents": 0.808,
+    "expressions": 0.573,
+    "fractions": 0.581,
+    "graphing_lines": 0.728,
+    "linear_equations": 0.857,
+    "proportional_reasoning": 0.691,
+    "systems": 0.742
+  },
+  "students_per_skill": {
+    "exponents": 380,
+    "expressions": 1217,
+    "fractions": 337,
+    "graphing_lines": 1378,
+    "linear_equations": 1419,
+    "proportional_reasoning": 737,
+    "systems": 79
+  },
+  "test_logit_rise": {
+    "exponents": 0.612,
+    "expressions": 1.962,
+    "graphing_lines": -0.052,
+    "linear_equations": 0.955,
+    "proportional_reasoning": 0.492,
+    "systems": -0.266
+  },
+  "test_same_direction": "4 of 6",
+  "test_correlation": 0.079,
+  "fit_students": 1869,
+  "test_students": 2303,
+  "unit_to_skill": {
+    "^ES_0[1-7]$": "linear_equations",
+    "^RATIO-PROPORTION$": "proportional_reasoning",
+    "^(EXPONENTS|EXPT-.*|SCI-NOTATION)$": "exponents",
+    "^(LINEAR-SYSTEMS-SOLVING|INEQUALITY-SYSTEMS-SOLVING)$": "systems",
+    "^(LINEAR-INEQUALITY-GRAPHING|GENERAL-LINEAR-FORM|GLF-MODELING)$": "graphing_lines",
+    "^(POLYNOMIAL-ARITHMETIC_ES|RATIONAL-EXPRESSIONS_ES)$": "expressions"
+  },
+  "kc_to_skill": [
+    [
+      "placing points|axis bounds|axis intervals|labelling the axes|coordinate point|slope|intercept",
+      "graphing_lines"
+    ],
+    [
+      "proportion|ratio",
+      "proportional_reasoning"
+    ],
+    [
+      "fraction",
+      "fractions"
+    ],
+    [
+      "write expression|combine-like-terms|\\bCLT\\b|distribute",
+      "expressions"
+    ],
+    [
+      "remove (positive|negative) coefficient|remove constant|eliminate parens|isolate",
+      "linear_equations"
+    ]
+  ]
+}

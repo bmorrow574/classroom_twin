@@ -1,0 +1,32 @@
+{
+  "key": "world_language",
+  "label": "World language",
+  "score_from": {
+    "reading": 0.5,
+    "writing": 0.5
+  },
+  "skill_layer": false,
+  "math_is_the_subject": false,
+  "math_notation": false,
+  "languages": [
+    "Spanish",
+    "French",
+    "Latin",
+    "German",
+    "Italian",
+    "Portuguese",
+    "Chinese",
+    "Japanese",
+    "American Sign Language",
+    "Other"
+  ],
+  "difficulty_rubric": {
+    "1": "Recognize or recall single words and memorized phrases (vocabulary matching, labeling).",
+    "2": "Use simple sentences on familiar topics by following a model (fill in the blank, basic present tense).",
+    "3": "Create short connected sentences or a short conversation on familiar topics; apply one grammar point.",
+    "4": "Paragraph-length work: narrate in more than one time frame, combine several grammar points, read authentic texts with support.",
+    "5": "Extended discourse: analyze literature or authentic media, argue a point, handle unfamiliar topics."
+  },
+  "vocab_examples": "target-language vocabulary not yet taught; grammar terms such as subjunctive, preterite, declension",
+  "notes": "score_from is an ASSUMPTION: synthetic students have no world-language score. The rubric is ours, written to follow the usual progression from words to sentences to paragraphs to extended discourse; it is not an official proficiency scale. Reading load is not computed for target-language text."
+}

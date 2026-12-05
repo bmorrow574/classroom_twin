@@ -1,0 +1,23 @@
+{
+  "name": "Mixed Review HW Unit 0 (1)",
+  "subject": "math",
+  "skills": [
+    "graphing_lines",
+    "linear_equations",
+    "systems"
+  ],
+  "difficulty": 3,
+  "reading_load": 2,
+  "steps": 3,
+  "scaffolded": false,
+  "worked_examples": false,
+  "feedback": "end",
+  "group_work": false,
+  "homework": false,
+  "requires_internet": false,
+  "targets_misconceptions": [],
+  "item_type": "open",
+  "vocab_load": 3,
+  "math_demand": 1,
+  "grade": 9
+}

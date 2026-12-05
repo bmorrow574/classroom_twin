@@ -6,13 +6,14 @@ Run:  python3 main.py
 
 Outputs (open the .html files in a browser):
   classroom_3d.html            3D room colored by current average score
-  prediction_3d.html           3D room colored by predicted gain — ORIGINAL assignment
+  prediction_3d.html           3D room colored by predicted % correct — ORIGINAL assignment
   prediction_revised_3d.html   the same class with the REVISED assignment
   students.csv                 every synthetic student
   predictions.csv              per-student predictions for every assignment
   revision_comparison.csv      before/after change for each student
   seating_chart.csv            edit this to choose seats (created on first run)
 
+Version 4: predictions use NAEP item statistics and published effect sizes only.
 Version 3: the class-level equity check shows support groups (FRL, ELL, IEP);
 race and gender are audited on 10,000 synthetic students in validate.py.
 """
@@ -28,7 +29,8 @@ from classroom import ChartMismatch, Classroom
 from students import generate_class
 
 # ---------------- Settings you can change ----------------
-CLASS_PROFILE = "typical"     # "typical", "high_need", or "advanced" (see calibration.py)
+SCHOOL_TYPE = "public"        # "public" or "independent" (see calibration.SCHOOL_TYPES)
+GRADES = (9,)                 # one grade, or several for a mixed-grade class
 N_STUDENTS = 24               # 20-30
 SEED = 42                     # change for a different (random) class
 SEATING_CHART = Path("seating_chart.csv")
@@ -37,9 +39,8 @@ SEATING_CHART = Path("seating_chart.csv")
 ORIGINAL = Assignment(
     "Equations worksheet (original)", skills=["linear_equations"], difficulty=3, steps=3)
 REVISED = Assignment(
-    "Equations worksheet (revised)", skills=["linear_equations"], difficulty=3, steps=3,
-    scaffolded=True, worked_examples=True, feedback="immediate",
-    targets_misconceptions=["one_side_only", "equals_means_answer"])
+    "Equations worksheet (revised)", skills=["linear_equations"], difficulty=2, steps=3,
+    scaffolded=True, worked_examples=True, feedback="immediate")
 
 # More sample assignments. Ones you approve in reader.py are added automatically.
 OTHER_ASSIGNMENTS = [
@@ -65,10 +66,10 @@ def seat_class(room, students):
 
 
 def main():
-    students = generate_class(N_STUDENTS, seed=SEED, profile=CLASS_PROFILE)
+    students = generate_class(N_STUDENTS, seed=SEED, school_type=SCHOOL_TYPE, grades=GRADES)
     room = Classroom(n_desks=max(20, N_STUDENTS))
     seat_class(room, students)
-    print(f"\n{cal.GRADE_LABEL} — class profile: {CLASS_PROFILE}, {N_STUDENTS} synthetic students")
+    print(f"\nGrade(s) {', '.join(map(str, GRADES))} — {SCHOOL_TYPE} school, {N_STUDENTS} synthetic students")
     room.print_desk_map()
 
     pd.DataFrame([s.to_flat_dict() for s in students]).to_csv("students.csv", index=False)
@@ -80,7 +81,7 @@ def main():
     assignments = [ORIGINAL, REVISED] + OTHER_ASSIGNMENTS + approved
 
     pd.set_option("display.width", 200)
-    print("WHOLE-CLASS PREDICTIONS  (gain in points on a 0-100 scale; range = 10th-90th percentile)")
+    print("WHOLE-CLASS PREDICTIONS  (% correct; range = 10th-90th percentile; mean_gain = average points from the 80% target)")
     print(compare_assignments(students, assignments).to_string(index=False))
 
     all_preds = []
@@ -94,25 +95,25 @@ def main():
     summary, per = compare_versions(students, ORIGINAL, REVISED)
     per.to_csv("revision_comparison.csv", index=False)
     print(f"\nREVISE AND RETEST — '{ORIGINAL.name}' → '{REVISED.name}'")
-    print(summary[["assignment", "pct_correct", "mean_gain", "gain_range", "pct_benefiting"]]
+    print(summary[["assignment", "pct_correct", "pct_range", "pct_benefiting"]]
           .to_string(index=False))
     print("Biggest predicted improvements:")
-    print(per[["student_id", "gain_before", "gain_after", "change"]].head(5).to_string(index=False))
+    print(per[["name", "pct_correct_before", "pct_correct_after", "change"]].head(5).to_string(index=False))
 
     df = all_preds[0]
-    print(f"\nSTUDENTS WHO NEED ATTENTION — '{ORIGINAL.name}' (lowest predicted gain)")
-    print(df[["student_id", "pct_correct", "expected_gain", "why"]].head(5).to_string(index=False))
+    print(f"\nSTUDENTS WHO NEED ATTENTION — '{ORIGINAL.name}' (farthest from 80%)")
+    print(df[["name", "pct_correct", "expected_gain", "why"]].head(5).to_string(index=False))
 
     # --- Same assignment, different kinds of classes ---
     print(f"\nSAME ASSIGNMENT, DIFFERENT CLASSES — '{REVISED.name}'")
     rows = []
-    for prof in cal.CLASS_PROFILES:
-        other = generate_class(N_STUDENTS, seed=SEED, profile=prof)
+    for prof in cal.SCHOOL_TYPES:
+        other = generate_class(N_STUDENTS, seed=SEED, school_type=prof, grades=GRADES)
         row = compare_assignments(other, [REVISED]).iloc[0].to_dict()
         row["assignment"] = prof
         rows.append(row)
-    print(pd.DataFrame(rows).rename(columns={"assignment": "class_profile"})
-          [["class_profile", "pct_correct", "mean_gain", "gain_range", "completion"]].to_string(index=False))
+    print(pd.DataFrame(rows).rename(columns={"assignment": "school_type"})
+          [["school_type", "pct_correct", "pct_range", "pct_benefiting"]].to_string(index=False))
 
     # --- Fairness check (support groups; race and gender are audited on 10,000 students in validate.py) ---
     for col in ("frl", "ell", "iep"):

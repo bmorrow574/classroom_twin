@@ -5,8 +5,8 @@ Run:   streamlit run app.py
 
 1 · Assignment          upload a blank assignment; AI reads it and fills in the settings
                         automatically ("AI read this as ..."); fixing anything is optional
-2 · Predictions         every synthetic student: predicted % correct, chance of finishing,
-                        expected gain with a range, reasons; 3D classroom; fairness check
+2 · Predictions         every synthetic student: predicted % correct with a likely range,
+                        reasons and flags; 3D classroom colored by band; desk lookup; fairness check
 3 · Change and re-test  change any setting by hand and compare before vs. after
 4 · Suggestions and     the twin tries every change; the TEACHER ticks which to make; AI
     rewrite             rewrites the assignment; every problem is checked; Word download
@@ -15,13 +15,16 @@ Run:   streamlit run app.py
 6 · Teacher setup       10 short practice lessons so MIRROR learns your preferences (optional)
 7 · Evidence checks     rate NAEP questions with AI; run the validation report
 
-All students are synthetic. The AI sees only the blank assignment (and your
-optional answer key) — never student information.
+Sidebar (version 4): teacher → school type → subject → grade(s) and course →
+this lesson (assignment type, time, taught yet). All students are synthetic,
+with fictitious names marked "synthetic". The AI sees only the blank assignment
+(and your optional answer key) — never student information.
 """
 
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import shutil
 from pathlib import Path
 
@@ -31,23 +34,25 @@ import streamlit as st
 import calibration as cal
 import grouping
 import main as samples
+import mathtext as mt
 import naep_rate
 import reader
 import recommender
 import rewriter
 import subjects
 import teacher_profile as tp
-from assignments import (FEEDBACK, ITEM_TYPES, Assignment, compare_versions, equity_report, load_approved,
-                         predict_class)
+from assignments import (ASSIGNMENT_TYPES, FEEDBACK, ITEM_TYPES, TAUGHT, TAUGHT_NAMES, Assignment,
+                         compare_versions, equity_report, in_zone, load_approved, predict_class)
 from classroom import ChartMismatch, Classroom
 from students import generate_class
 
-VERSION = "3.0"
+VERSION = "4.0"
 UPLOAD_DIR = Path("uploads")
 SEATING_CHART = Path("seating_chart.csv")
 SKILL_NAMES = {k: v[0] for k, v in cal.SKILLS.items()}
 MISC_NAMES = {k: v[1] for k, v in cal.MISCONCEPTIONS.items()}
-LABELS = reader.LABELS
+LABELS = {**reader.LABELS, "graded": "Graded test or quiz", "glossary": "Word bank / glossary",
+          "taught": "Has this topic been taught?"}
 FEEDBACK_NAMES = {"none": "None", "end": "At the end (answer key)", "immediate": "Immediate (auto-check)"}
 TYPE_NAMES = {"open": "Open response", "mc": "Multiple choice"}
 LEVEL_RUBRICS = {"steps": reader.STEPS_RUBRIC, "vocab_load": reader.VOCAB_RUBRIC,
@@ -89,10 +94,12 @@ def describe(a: Assignment) -> str:
 
 
 def library() -> dict[str, Assignment]:
-    """Saved assignments first, then the built-in samples."""
+    """This teacher's lesson bank first (plus saved assignments with no teacher), then the built-in samples."""
     items = {}
+    me = st.session_state.get("teacher", "").strip()
     for a in load_approved():
-        items[a.name] = a
+        if not a.teacher or a.teacher == me:
+            items[a.name] = a
     for a in [samples.ORIGINAL, samples.REVISED] + samples.OTHER_ASSIGNMENTS:
         items.setdefault(a.name, a)
     return items
@@ -116,25 +123,26 @@ def chip(color: str, hexcode: str) -> str:
 
 def nice_table(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame({
-        "Student": df["student_id"],
+        "Student (synthetic)": df["name"],
+        "Grade": df["grade"],
         "Desk": df["desk"],
-        "Starting level": df["current_score"],
+        "Flags": df["flags"],
         "Predicted correct": (df["pct_correct"] * 100).round(0).astype(int).astype(str) + "%",
-        "Chance of finishing": (df["completion_prob"] * 100).round(0).astype(int).astype(str) + "%",
-        "Expected gain (pts)": df["expected_gain"],
     })
-    if "gain_low" in df:
-        out["Range"] = df["gain_low"].round(1).astype(str) + " – " + df["gain_high"].round(1).astype(str)
+    if "pct_low" in df:
+        out["Likely range"] = ((df["pct_low"] * 100).round(0).astype(int).astype(str) + "–"
+                               + (df["pct_high"] * 100).round(0).astype(int).astype(str) + "%")
+    out["Points from 80%"] = df["expected_gain"].abs()
     out["Why"] = df["why"]
     return out
 
 
 def summary_metrics(df: pd.DataFrame, before: pd.DataFrame | None = None):
     def m(d):
-        out = dict(correct=d["pct_correct"].mean() * 100, gain=d["expected_gain"].mean(),
-                   benefit=(d["expected_gain"] >= 1.0).mean() * 100, finish=d["completion_prob"].mean() * 100)
-        if "gain_low" in d:
-            out.update(low=d["gain_low"].mean(), high=d["gain_high"].mean())
+        out = dict(correct=d["pct_correct"].mean() * 100, zone=in_zone(d).mean() * 100,
+                   below=(d["pct_correct"] < 0.70).mean() * 100, above=(d["pct_correct"] > 0.90).mean() * 100)
+        if "pct_low" in d:
+            out.update(low=d["pct_low"].mean() * 100, high=d["pct_high"].mean() * 100)
         return out
     now = m(df)
     old = m(before) if before is not None else None
@@ -142,12 +150,13 @@ def summary_metrics(df: pd.DataFrame, before: pd.DataFrame | None = None):
     def delta(k, fmt):
         return None if old is None else fmt.format(now[k] - old[k])
     c = st.columns(4)
-    c[0].metric("Predicted correct (class)", f"{now['correct']:.0f}%", delta("correct", "{:+.0f} pts"))
-    c[1].metric("Average expected gain", f"{now['gain']:.2f} pts", delta("gain", "{:+.2f}"),
-                help=(f"Likely range {now['low']:.1f}–{now['high']:.1f} points. " if "low" in now else "")
-                + "Gains rest on assumptions in calibration.py; the range shows how much they could vary.")
-    c[2].metric("Students gaining ≥ 1 pt", f"{now['benefit']:.0f}%", delta("benefit", "{:+.0f} pts"))
-    c[3].metric("Chance of finishing (avg)", f"{now['finish']:.0f}%", delta("finish", "{:+.0f} pts"))
+    c[0].metric("Predicted correct (class)", f"{now['correct']:.0f}%", delta("correct", "{:+.0f} pts"),
+                help=(f"Likely range {now['low']:.0f}–{now['high']:.0f}%. " if "low" in now else "")
+                + "The range comes from drawing every sourced value from its published range.")
+    c[1].metric("In the 70–90% zone", f"{now['zone']:.0f}%", delta("zone", "{:+.0f} pts"),
+                help="Students predicted near the 80% success target (Rosenshine, 2012).")
+    c[2].metric("Below 70%", f"{now['below']:.0f}%", delta("below", "{:+.0f} pts"))
+    c[3].metric("Above 90%", f"{now['above']:.0f}%", delta("above", "{:+.0f} pts"))
 
 
 def setting_widget(setting: str, value, key: str, label: str | None = None, subject: str = "math"):
@@ -172,6 +181,9 @@ def setting_widget(setting: str, value, key: str, label: str | None = None, subj
     if setting == "feedback":
         return st.selectbox(label, FEEDBACK, index=FEEDBACK.index(value) if value in FEEDBACK else 0,
                             key=key, format_func=FEEDBACK_NAMES.get)
+    if setting == "taught":
+        return st.selectbox(label, TAUGHT, index=TAUGHT.index(value) if value in TAUGHT else 2,
+                            key=key, format_func=TAUGHT_NAMES.get)
     if setting == "item_type":
         return st.selectbox(label, ITEM_TYPES, index=ITEM_TYPES.index(value) if value in ITEM_TYPES else 0,
                             key=key, format_func=TYPE_NAMES.get)
@@ -181,7 +193,7 @@ def setting_widget(setting: str, value, key: str, label: str | None = None, subj
 def settings_form_fields(subject: str, values: dict, key: str) -> dict:
     """All settings for one subject, laid out in three columns. Returns new values."""
     pk = subjects.pack(subject)
-    out = {"subject": subject}
+    out = {"subject": subject, "grade": values.get("grade", cal.DEFAULT_GRADE)}
     c1, c2, c3 = st.columns(3)
     with c1:
         if pk["skill_layer"]:
@@ -193,9 +205,11 @@ def settings_form_fields(subject: str, values: dict, key: str) -> dict:
         if not pk["math_is_the_subject"]:
             out["math_demand"] = setting_widget("math_demand", values.get("math_demand"), f"{key}_md")
     with c2:
-        for s in ("scaffolded", "worked_examples", "group_work", "homework", "requires_internet"):
+        for s in ("scaffolded", "worked_examples", "group_work", "glossary", "graded", "homework",
+                  "requires_internet"):
             out[s] = setting_widget(s, values.get(s), f"{key}_{s}")
     with c3:
+        out["taught"] = setting_widget("taught", values.get("taught", "taught"), f"{key}_taught")
         out["feedback"] = setting_widget("feedback", values.get("feedback"), f"{key}_fb")
         out["item_type"] = setting_widget("item_type", values.get("item_type"), f"{key}_type")
         if pk["skill_layer"]:
@@ -233,7 +247,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     teacher_key = reader.key_text(base.name)
     if not teacher_key:
         up_key = st.file_uploader("Your answer key for the original (optional). If you add one, the AI keeps your "
-                                  "answers and any difference is flagged.", type=["pdf", "png", "jpg", "jpeg", "txt"],
+                                  "answers and any difference is flagged.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                   key=f"{key}_keyup")
         if up_key is not None and st.button("Use this answer key", key=f"{key}_keybtn"):
             UPLOAD_DIR.mkdir(exist_ok=True)
@@ -259,7 +273,8 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         try:
             with st.spinner("Rewriting, then solving every problem three times and checking the math…"):
                 res = rewriter.check_rewrite(src, base.subject, changes, ask_ai(), teacher_key, notes,
-                                             f"{version_label} version" if version_label else "")
+                                             f"{version_label} version" if version_label else "", base.grade,
+                                             base.language)
             st.session_state[run_key] = dict(sig=sig, res=res)
         except (reader.ReaderError, rewriter.RewriteError) as e:
             st.error(str(e))
@@ -282,6 +297,17 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     c[2].metric("Open-ended (you check)", counts["teacher"])
     if counts["flag"]:
         st.warning(f"{counts['flag']} problem(s) were flagged. Fix them below, or rewrite again.")
+    if rw.get("spelling"):
+        st.warning("Possible spelling errors (words no dictionary knows that weren't in the original): "
+                   + ", ".join(rw["spelling"]) + ". Names and capitalized words aren't checked.")
+    elif rw.get("spelling_note"):
+        st.caption(rw["spelling_note"])
+    if rw.get("grids_original"):
+        if rw.get("grids_revised", 0) < rw["grids_original"]:
+            st.warning(f"The original has {rw['grids_original']} graph grid(s); this version has only "
+                       f"{rw.get('grids_revised', 0)}. Rewrite again, or add grids before handing it out.")
+        else:
+            st.caption(f"Graph grids: {rw['grids_original']} in the original, {rw['grids_revised']} in this version.")
 
     table = pd.DataFrame([{"#": x["id"], "Problem": x["text"], "Answer key": x["answer"],
                            "3 AI solutions": " | ".join(a or "—" for a in x["solves"]),
@@ -293,18 +319,24 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     flagged = [x for x in checks if x["status"] == "flag"]
     if flagged:
         with st.form(f"{key}_fix"):
-            st.markdown("**Fix flagged problems** (edit the problem or the answer, then re-check)")
+            st.markdown("**Fix flagged problems** (edit the problem, its hint, or the answer, then re-check)")
             edits = {}
             for x in flagged:
                 st.markdown(f"Problem {x['id']} — " + "; ".join(x["reasons"]))
-                cc = st.columns([3, 2])
-                edits[x["id"]] = (cc[0].text_area("Problem", x["text"], key=f"{key}_t{x['id']}", height=80),
-                                  cc[1].text_input("Answer", x["answer"], key=f"{key}_a{x['id']}"))
+                prob = next(p for sec in rw["sections"] for p in sec["problems"] if p["id"] == x["id"])
+                cc = st.columns([3, 3, 2])
+                plabel = ("Problem (math goes between $ signs)" if subjects.pack(base.subject).get("math_notation", True)
+                          else "Problem")
+                edits[x["id"]] = (cc[0].text_area(plabel, prob["text"],
+                                                  key=f"{key}_t{x['id']}", height=80),
+                                  cc[1].text_area("Hint (leave empty for none)", prob.get("hint", ""),
+                                                  key=f"{key}_h{x['id']}", height=80),
+                                  cc[2].text_input("Answer", x["answer"], key=f"{key}_a{x['id']}"))
             if st.form_submit_button("Re-check"):
                 for sec in rw["sections"]:
                     for p in sec["problems"]:
                         if p["id"] in edits:
-                            p["text"], p["answer"] = edits[p["id"]]
+                            p["text"], p["hint"], p["answer"] = edits[p["id"]]
                             p["original_key_answer"] = ""
                 with st.spinner("Solving three more times and checking…"):
                     solves = rewriter.solve_three_times(rw, ask_ai())
@@ -313,7 +345,8 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 st.rerun()
 
     with st.expander("Read the new assignment"):
-        st.text(rewriter.to_text(rw))
+        for line in rewriter.to_text(rw).splitlines():
+            st.markdown(line)
         if rw.get("change_notes"):
             st.markdown("**What the AI changed:** " + " · ".join(map(str, rw["change_notes"])))
 
@@ -333,21 +366,79 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
 # Sidebar
 # ---------------------------------------------------------------------------
 
+COURSE_GRADE = {"Grade 6 Math": 6, "Grade 7 Math": 7, "Grade 8 Math": 8, "Algebra I": 9, "Geometry": 10,
+                "Algebra II": 11, "Trigonometry": 12, "Precalculus": 12, "Calculus": 12}
+# Common Core State Standards for Mathematics: grade 6-8 domains and high-school conceptual categories.
+CC_DOMAINS = {
+    6: ["Ratios and Proportional Relationships", "The Number System", "Expressions and Equations", "Geometry",
+        "Statistics and Probability"],
+    7: ["Ratios and Proportional Relationships", "The Number System", "Expressions and Equations", "Geometry",
+        "Statistics and Probability"],
+    8: ["The Number System", "Expressions and Equations", "Functions", "Geometry", "Statistics and Probability"],
+    "hs": ["Number and Quantity", "Algebra", "Functions", "Modeling", "Geometry", "Statistics and Probability"],
+}
+
 with st.sidebar:
-    st.markdown("### Your subject")
+    st.markdown("### 1 · You")
+    teacher = st.text_input("Teacher name", key="teacher", placeholder="e.g. Ms. Rivera",
+                            help="Your saved assignments (lesson bank) are kept under this name on this computer.")
+    st.markdown("### 2 · School")
+    school_type = st.selectbox("School type", list(cal.SCHOOL_TYPES), key="school_type",
+                               format_func=lambda k: cal.SCHOOL_TYPES[k]["label"],
+                               help="Public: state-test style scores and free/reduced lunch. Independent: ERB-style "
+                                    "percentiles, financial aid, and a starting level between the national average "
+                                    "and the NAEP 2013 private-school (Catholic) average.")
+    rates = None
+    if school_type == "independent":
+        with st.expander("Your school's numbers (optional)"):
+            st.caption("No national source gives these for independent schools; the defaults are the public-school "
+                       "rates. Replace them with your school's.")
+            rates = dict(ell=st.slider("English learners (%)", 0, 40, 11) / 100,
+                         iep=st.slider("Students with an IEP or learning plan (%)", 0, 40, 15) / 100,
+                         plan_504=st.slider("Students with a 504 plan (%)", 0, 20, 3) / 100)
+    st.markdown("### 3 · Subject")
     subj_keys = list(subjects.SUBJECTS)
     subject = st.selectbox("Subject you teach", subj_keys, format_func=subjects.label, key="subject",
-                           help="Sets how the AI reads new assignments. Algebra 1 also tracks skill-by-skill "
-                                "knowledge and misconceptions; other subjects use the general layer (difficulty, "
-                                "reading, technical vocabulary, math demand, supports).")
-    st.markdown("### Your class")
-    profile = st.selectbox("Kind of class", list(cal.CLASS_PROFILES),
-                           format_func=lambda p: p.replace("_", "-").capitalize())
+                           help="Sets how the AI reads new assignments.")
+    language = ""
+    if subjects.pack(subject).get("languages"):
+        language = st.selectbox("Language", subjects.pack(subject)["languages"], key="language")
+    st.markdown("### 4 · Class")
+    class_grades = st.multiselect("Grade(s) in this class", list(cal.GRADES), default=[cal.DEFAULT_GRADE],
+                                  key="class_grades", format_func=lambda g: f"Grade {g}",
+                                  help="Pick more than one for a mixed-grade class; students are split evenly.")
+    class_grades = class_grades or [cal.DEFAULT_GRADE]
+    course, topic = "", ""
+    if subjects.pack(subject)["math_is_the_subject"]:
+        course = st.selectbox("Math course", list(COURSE_GRADE), key="course",
+                              index=list(COURSE_GRADE).index("Algebra I") if min(class_grades) >= 8
+                              else min(class_grades) - 6)
+        grade = COURSE_GRADE[course]
+        topic = st.selectbox("Topic (Common Core domain)", CC_DOMAINS.get(grade, CC_DOMAINS["hs"]), key="topic")
+    else:
+        grade = st.selectbox("Course grade level", sorted(class_grades), key="course_grade",
+                             format_func=lambda g: f"Grade {g}")
     n_students = st.slider("Number of students", 20, 30, samples.N_STUDENTS)
-    seed = st.number_input("Which made-up class", 1, 9999, samples.SEED,
-                           help="Each number creates a different set of made-up students with the same settings. "
-                                "Keep the same number to see the same students every time.")
-    st.caption(f"{cal.GRADE_LABEL}. All students are synthetic (made up). No real student data is used.")
+    seed = st.number_input("Which synthetic class", 1, 9999, samples.SEED,
+                           help="Each number creates a different set of synthetic students with the same settings.")
+    st.markdown("### 5 · This lesson")
+    a_type = st.selectbox("Assignment type", ASSIGNMENT_TYPES, key="a_type", index=ASSIGNMENT_TYPES.index("Classwork (ungraded)"))
+    custom_criteria = ""
+    if a_type == "Custom":
+        custom_desc = st.text_input("Describe the assignment type", key="custom_desc")
+        if st.button("Draft criteria with AI", disabled=not custom_desc.strip()):
+            try:
+                st.session_state["custom_criteria"] = reader.draft_criteria(custom_desc, subject, int(grade), ask_ai())
+            except Exception as e:          # noqa: BLE001
+                st.error(f"The AI could not be reached: {e}")
+        custom_criteria = st.text_area("Criteria (edit, then they are saved with the assignment)",
+                                       st.session_state.get("custom_criteria", ""), key="custom_criteria_box")
+    t1, t2 = st.columns([2, 1])
+    time_n = t1.number_input("Time allowed", 0, 600, 45, key="time_n")
+    time_u = t2.selectbox("Unit", ["minutes", "days"], key="time_u")
+    taught = st.selectbox("Has this topic been taught?", TAUGHT, index=TAUGHT.index("taught"), key="taught_sel",
+                          format_func=TAUGHT_NAMES.get)
+    st.caption("All students are synthetic (fictitious names, marked “synthetic”). No real student data is used.")
 
     st.divider()
     st.markdown("### AI reader")
@@ -373,7 +464,22 @@ if "pending_select" in st.session_state:
     for k in ("predict_choice", "change_choice", "suggest_choice", "version_choice"):
         st.session_state[k] = name
 
-students = generate_class(n_students, seed=int(seed), profile=profile)
+profile = (school_type, tuple(class_grades), tuple(sorted((rates or {}).items())))
+students = generate_class(n_students, seed=int(seed), school_type=school_type, grades=class_grades, rates=rates)
+CONTEXT = dict(grade=int(grade), taught=taught, assignment_type=a_type, course=course, topic=topic,
+               minutes=int(time_n) * (1 if time_u == "minutes" else 0), days=int(time_n) if time_u == "days" else 0,
+               graded=a_type == "Graded Assessment (test/quiz)", teacher=teacher.strip(), criteria=custom_criteria)
+
+
+def in_context(a: Assignment) -> Assignment:
+    """The chosen assignment as it will be used in THIS lesson (steps 4-5 of the sidebar)."""
+    edits = {k: v for k, v in CONTEXT.items() if k in Assignment.__dataclass_fields__}
+    if a_type == "Long-Term Project (group)":
+        edits["group_work"] = True
+    if a_type == "Homework":
+        edits["homework"] = True
+    return replace(a, **edits)
+
 room = build_room(students, n_students)
 lib = library()
 names = list(lib)
@@ -393,11 +499,12 @@ tab_upload, tab_predict, tab_change, tab_suggest, tab_versions, tab_setup, tab_e
 # ---------------------------------------------------------------------------
 
 with tab_upload:
-    st.markdown(f"Upload a **blank** {subjects.label(subject)} assignment (PDF, screenshot, or text file). "
+    st.markdown(f"Upload a **blank** Grade {grade} {subjects.label(subject)}{f' ({language})' if language else ''} "
+                "assignment (PDF, Word file, screenshot, or text file). "
                 "The AI reads it twice, checks every answer against the page, and fills in the settings for you. "
                 "You don't have to rate anything. Change the subject in the sidebar.")
-    up = st.file_uploader("Assignment file", type=["pdf", "png", "jpg", "jpeg", "txt"], key="up_assign")
-    up_key = st.file_uploader("Answer key (optional)", type=["pdf", "png", "jpg", "jpeg", "txt"], key="up_key",
+    up = st.file_uploader("Assignment file", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_assign")
+    up_key = st.file_uploader("Answer key (optional)", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_key",
                               help="Used later when the AI rewrites this assignment. If you skip it, the AI writes "
                                    "the answer key and every answer is checked.")
     if up is not None and st.button("Read it", type="primary"):
@@ -407,10 +514,14 @@ with tab_upload:
         try:
             caller = ask_ai()
             with st.spinner("Reading the assignment twice and checking every answer against the page…"):
-                result = reader.analyze(path, caller, subject)
+                result = reader.analyze(path, caller, subject, int(grade), language)
                 final, flags = reader.auto_settings(result)
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)
+                if teacher.strip() or custom_criteria.strip():
+                    saved = replace(saved, teacher=teacher.strip(), criteria=custom_criteria.strip(),
+                                    assignment_type=a_type)
+                    saved.to_json(reader.APPROVED_DIR / f"{reader._slug(saved.name)}.json")
                 if up_key is not None:
                     kpath = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
                     kpath.write_bytes(up_key.getvalue())
@@ -462,41 +573,76 @@ with tab_upload:
 
 with tab_predict:
     choice = st.selectbox("Assignment", names, key="predict_choice")
-    a = lib[choice]
+    a = in_context(lib[choice])
     st.caption(describe(a))
     df = predict_class(students, a)
     summary_metrics(df)
 
-    with st.expander("What do these numbers mean?"):
-        st.markdown(f"""
-- **Predicted correct** — the share of the problems a student is predicted to get right on their own. This is the
-  number the twin can be tested on: the NAEP check compares it with how real students did on released questions.
-- **Chance of finishing** — how likely the student is to complete the assignment (attendance, and barriers such as
-  no home internet for online homework or a long task with low persistence).
-- **Expected gain** — how much the student might learn from this one assignment, in points on a 0–100 scale where
-  10 points = one standard deviation. It is largest when a student gets about **{PEAK} right** (challenging but
-  doable; Rosenshine, 2012), and grows with feedback and with a problem that targets a misconception the student
-  actually has. It is multiplied by the chance of finishing. One well-matched assignment tops out around
-  {cal.MODEL_WEIGHTS['max_effect_sd'] * cal.POINTS_PER_SD:.1f} points — an **assumption**, not a measured value.
-- **Range** — the model is rerun {cal.UNCERTAINTY_DRAWS} times with every assumed weight moved up to
-  ±{cal.UNCERTAINTY:.0%}; the range is the 10th–90th percentile. A wide range means "we're not sure".
-- **Students gaining ≥ 1 pt** — a simple count of who is predicted to learn something noticeable.
+    # running general score: average predicted % correct over every assignment viewed this session
+    hist = st.session_state.setdefault("history", {})
+    hkey = (profile, n_students, int(seed))
+    for _, r in df.iterrows():
+        hist.setdefault(hkey, {}).setdefault(r["student_id"], {})[a.name] = r["pct_correct"]
 
-These are predictions for **synthetic** students from fixed rules. Use them to compare versions of an assignment,
-not to judge a real student.
+    with st.expander("How is this calculated?"):
+        w = cal.MODEL_WEIGHTS
+        st.markdown(f"""
+- **Predicted correct** = NAEP's own formula for a test question:
+  chance = c + (1 − c) / (1 + e^(−1.7 × {cal.NAEP_A} × (level − difficulty))). The difficulty of each level 1–5 is the
+  middle difficulty of one fifth of 70 real NAEP 2022 Grade 8 algebra questions; c = {cal.MC_GUESS} for multiple
+  choice (NAEP's median guessing value) and 0 otherwise.
+- **Student level** = a hidden number for each synthetic student (0 = national average for their grade). Group
+  differences come from NAEP 2013. It moves for: a **graded test/quiz** (+{w['graded_boost_sd']:.2f} SD; range
+  {cal.RANGES['graded_boost_sd'][0]}–{cal.RANGES['graded_boost_sd'][1]}), each **support** that fits the student
+  (+{w['support_each_sd']:.2f} SD, all supports together at most {w['support_cap_sd']:.2f}), a **topic not yet
+  practiced** (−{w['untaught_logit']:.2f} log-odds, fitted from KDD Cup 2010 data), an **independent school**
+  (+0 to {cal.RANGES['independent_shift_sd'][1]:.2f} SD) and a **different grade** from the course (Bloom et al., 2008).
+- **Likely range** — rerun {cal.UNCERTAINTY_DRAWS} times with each sourced value drawn from its published range.
+- **Flags** (reading load, vocabulary, math load, home internet) are shown but never change a number: no
+  published size was found.
+- **Target** — about {PEAK} correct (Rosenshine, 2012). Desks are colored by band around it.
+
+These are predictions for **synthetic** students. Use them to compare versions of an assignment, not to judge
+a real student. The full explanation is in MIRROR_v4_how_it_works.docx.
 """)
 
     left, right = st.columns([3, 2])
     with left:
-        fig = room.build_figure(color_by="prediction", predictions=df, title_note=f" — {a.name}")
+        fig = room.build_figure(grade_label=f"Grade {grade}", color_by="prediction", predictions=df,
+                                title_note=f" — {a.name}")
         fig.update_layout(height=560, title_font_size=13)
         st.plotly_chart(fig, width="stretch")
-        st.caption("Red = little predicted gain, green = more. Hover over a desk for that student's details.")
+        st.caption("Desk color = predicted % correct band. ⚑ = IEP, 504 or English learner. Hover over a desk for the "
+                   "reasons; use the desk lookup for scores.")
     with right:
-        st.markdown("**Students who need attention first**")
+        st.markdown("**Students farthest from the 80% target**")
         for _, r in df.head(5).iterrows():
-            st.markdown(f"- **{r['student_id']}** (desk {r['desk']}): {r['pct_correct']:.0%} correct, "
-                        f"gain {r['expected_gain']:.1f} — {r['why']}")
+            st.markdown(f"- **{r['name']}** (desk {r['desk']}"
+                        + (f", {r['flags']}" if r["flags"] else "") + f"): {r['pct_correct']:.0%} correct — "
+                        f"{r['why']}")
+
+    st.markdown("**Desk lookup**")
+    by_desk = {s.desk_number: s for s in students if s.desk_number}
+    desk_no = st.selectbox("Desk", sorted(by_desk), key="desk_lookup",
+                           format_func=lambda n: f"Desk {n} — {by_desk[n].display_name}")
+    s = by_desk[desk_no]
+    row = df[df["student_id"] == s.student_id].iloc[0]
+    mine = hist[hkey].get(s.student_id, {})
+    c = st.columns(3)
+    c[0].markdown(f"**{s.display_name}**  \nGrade {s.grade} · {cal.SCHOOL_TYPES[s.school_type]['label']}  \n"
+                  + "  \n".join(f"{k}: {v}" for k, v in s.reported_scores().items()))
+    c[1].markdown(f"**Plans and services**  \nIEP: {yes_no(s.profile.has_iep)}  \n504 plan: "
+                  f"{yes_no(s.profile.has_504_plan)}  \nEnglish learner: {yes_no(s.ses.english_language_learner)}"
+                  + ("  \n*In a real school the accommodation list comes from the IEP itself.*"
+                     if s.profile.has_iep else ""))
+    c[2].markdown(f"**This assignment**  \n{row['pct_correct']:.0%} predicted correct"
+                  + (f" (likely {row['pct_low']:.0%}–{row['pct_high']:.0%})" if "pct_low" in row else "")
+                  + f"  \n**General score**: {100 * sum(mine.values()) / len(mine):.0f}% average over "
+                  f"{len(mine)} assignment(s) viewed")
+    st.caption(row["why"])
+    sport = st.text_input("Sport or activity (optional, never used in predictions)",
+                          st.session_state.get(f"sport_{s.student_id}", ""), key=f"sport_box_{s.student_id}")
+    st.session_state[f"sport_{s.student_id}"] = sport
 
     st.markdown("**Every student**")
     st.dataframe(nice_table(df), hide_index=True, width="stretch")
@@ -505,35 +651,16 @@ not to judge a real student.
 
     with st.expander("Fairness check"):
         st.caption("Support groups in this class (n shown). Groups in one class are small, so differences are flags "
-                   "to look into, not conclusions. Race and gender are never used to make predictions; they are "
-                   "audited on 10,000 synthetic students in the validation report (tab 7), because in one class "
-                   "those groups are too small to mean anything.")
+                   "to look into, not conclusions. Race and gender are never used to make predictions or names; "
+                   "they are audited on 10,000 synthetic students in the validation report (tab 7).")
         cols = st.columns(3)
-        for col, (c, title) in zip(cols, (("frl", "Free/reduced lunch"), ("ell", "English learner"),
-                                          ("iep", "IEP"))):
+        for col, (c_, title) in zip(cols, (("frl", "Free/reduced lunch"), ("ell", "English learner"),
+                                           ("iep", "IEP"))):
             with col:
                 st.markdown(f"By **{title}**")
-                t = equity_report(df, c)
+                t = equity_report(df, c_)
                 t.index = t.index.map(yes_no)
                 st.dataframe(t, width="stretch")
-
-    with st.expander("Look at one student"):
-        sid = st.selectbox("Student", [s.student_id for s in students])
-        s = next(x for x in students if x.student_id == sid)
-        t = s.traits
-        c = st.columns(3)
-        c[0].markdown(f"**Scores**  \nMath {s.scores.math} · Reading {s.scores.reading}  \n"
-                      f"Science {s.scores.science} · Writing {s.scores.writing}  \n"
-                      f"Attendance {s.profile.attendance_rate:.0%}  \n"
-                      f"IEP: {yes_no(s.profile.has_iep)} · 504: {yes_no(s.profile.has_504_plan)}  \n"
-                      f"English learner: {yes_no(s.ses.english_language_learner)}  \n"
-                      f"Home internet: {yes_no(s.ses.home_internet)}")
-        c[1].markdown(f"**Learner traits (1–5)**  \nConfidence in math {t.self_efficacy} · Math anxiety "
-                      f"{t.math_anxiety}  \nBelonging {t.belonging} · Persistence {t.persistence}  \n"
-                      f"Help-seeking {t.help_seeking}")
-        c[2].markdown("**Algebra 1 skill knowledge**  \n" + "  \n".join(
-            f"{SKILL_NAMES[k]}: {v:.0%}" for k, v in s.knowledge.items()))
-        st.markdown("**Misconceptions:** " + (", ".join(MISC_NAMES[m] for m in s.misconceptions) or "none"))
 
 # ---------------------------------------------------------------------------
 # Tab 3: change and re-test
@@ -541,7 +668,7 @@ not to judge a real student.
 
 with tab_change:
     base_name = st.selectbox("Start from", names, key="change_choice")
-    base = lib[base_name]
+    base = in_context(lib[base_name])
     st.caption("Original: " + describe(base))
     k = f"ch_{reader._slug(base_name)}"
     with st.expander("Change the assignment", expanded=True):
@@ -549,7 +676,7 @@ with tab_change:
 
     revised = None
     try:
-        revised = Assignment(name=f"{base.name} (changed)", **vals)
+        revised = replace(base, name=f"{base.name} (changed)", **vals)
     except ValueError as e:
         st.error(str(e))
 
@@ -563,14 +690,13 @@ with tab_change:
 
         cl, cr = st.columns(2)
         for col, d, title in ((cl, before, "Original"), (cr, after, "Changed")):
-            fig = room.build_figure(color_by="prediction", predictions=d, title_note="")
+            fig = room.build_figure(grade_label=f"Grade {grade}", color_by="prediction", predictions=d, title_note="")
             fig.update_layout(title=title, height=430, showlegend=False)
             col.plotly_chart(fig, width="stretch", key=f"fig_{title}")
 
-        st.markdown("**Change for each student** (biggest improvement first)")
+        st.markdown("**Change for each student** (biggest move toward 80% first)")
         st.dataframe(pd.DataFrame({
-            "Student": per["student_id"], "Gain before": per["gain_before"], "Gain after": per["gain_after"],
-            "Change": per["change"],
+            "Student": per["name"], "Points closer to 80%": per["change"],
             "Correct before": (per["pct_correct_before"] * 100).round(0).astype(int).astype(str) + "%",
             "Correct after": (per["pct_correct_after"] * 100).round(0).astype(int).astype(str) + "%",
             "Why (after)": per["why_after"]}), hide_index=True, width="stretch")
@@ -589,7 +715,7 @@ with tab_suggest:
                 "students and suggests the ones predicted to help **this class** most. **You choose** which changes "
                 "to make; then the AI can rewrite the assignment with them.")
     s_name = st.selectbox("Assignment", names, key="suggest_choice")
-    s_base = lib[s_name]
+    s_base = in_context(lib[s_name])
     st.caption(describe(s_base))
     goal = st.radio("What matters most?", list(recommender.GOALS), format_func=recommender.GOALS.get,
                     key="suggest_goal", horizontal=True)
@@ -612,10 +738,10 @@ with tab_suggest:
                         f"{units} ({recommender.fmt(rec['best_score'] - rec['base_score'], goal, sign=True)}).")
             if rec["holds_up_ok"]:
                 st.success(f"Holds up: beats the original in {rec['holds_up']:.0%} of 200 re-tests with the model's "
-                           "assumed weights shifted up to ±40%.")
+                           "sourced values drawn from their published ranges.")
             else:
                 st.warning(f"Uncertain: beats the original in only {rec['holds_up']:.0%} of 200 re-tests. The benefit "
-                           "depends on assumptions in calibration.py; use your judgment.")
+                           "depends on where the true values fall in their published ranges; use your judgment.")
             for line in recommender.gap_sentences(rec):
                 st.markdown(f"- {line}")
 
@@ -645,8 +771,10 @@ with tab_suggest:
             with st.expander("Change for each student"):
                 _, per_s = compare_versions(students, s_base, mine)
                 st.dataframe(pd.DataFrame({
-                    "Student": per_s["student_id"], "Gain before": per_s["gain_before"],
-                    "Gain after": per_s["gain_after"], "Change": per_s["change"],
+                    "Student": per_s["name"],
+                    "Correct before": (per_s["pct_correct_before"] * 100).round(0).astype(int).astype(str) + "%",
+                    "Correct after": (per_s["pct_correct_after"] * 100).round(0).astype(int).astype(str) + "%",
+                    "Points closer to 80%": per_s["change"],
                     "Why (after)": per_s["why_after"]}), hide_index=True, width="stretch")
             st.caption("Not offered on purpose: changing the skills (that changes what is taught) and switching to "
                        "multiple choice (guessing would raise “percent correct” without real learning).")
@@ -662,9 +790,9 @@ with tab_suggest:
                     mine.name = s_save.strip() or mine.name
                     tp.record_choice(prof_data, s_base.name, offered, chosen, [])
                     save_assignment(mine, reader.source_text(s_base.name))
-        st.caption(f"Suggestions come from the twin's fixed rules, which rest mostly on assumptions (calibration.py), "
-                   f"not from real students. Learning is assumed to peak when a student gets about {PEAK} right "
-                   f"(Rosenshine, 2012). Treat suggestions as ideas to check with your own judgment.")
+        st.caption(f"Suggestions come from the twin's fixed rules, built only from published or fitted values "
+                   f"(calibration.py), not from real students. The target is about {PEAK} correct (Rosenshine, 2012). "
+                   f"Treat suggestions as ideas to check with your own judgment.")
     elif sug:
         st.info("Settings changed — press **Find the best changes** again.")
 
@@ -674,11 +802,11 @@ with tab_suggest:
 
 with tab_versions:
     st.markdown("Should this assignment come in **1 to 4 versions**? The twin groups students only by how they are "
-                "predicted to do on **this** assignment (from their current skill knowledge) and regroups for every "
+                "predicted to do on **this** assignment and regroups for every "
                 "assignment. Each group gets the changes that help it most. Every version teaches the same skills "
                 "and looks alike; versions are named by color, not level.")
     v_name = st.selectbox("Assignment", names, key="version_choice")
-    v_base = lib[v_name]
+    v_base = in_context(lib[v_name])
     st.caption(describe(v_base))
     v_goal = st.radio("What matters most?", list(recommender.GOALS), format_func=recommender.GOALS.get,
                       key="version_goal", horizontal=True)
@@ -693,7 +821,7 @@ with tab_versions:
         best_k = res["best_k"]
         st.markdown(f"**Suggestion: {best_k} version{'s' if best_k > 1 else ''}.** "
                     + ("One version works about as well as more, so extra versions aren't worth the extra work."
-                       if best_k == 1 else "Fewer versions would leave noticeable learning on the table."))
+                       if best_k == 1 else "Fewer versions would leave noticeably more students far from the 80% target."))
         st.dataframe(res["table"], hide_index=True, width="stretch")
         k_use = st.selectbox("Use this many versions", list(res["options"]),
                              index=list(res["options"]).index(best_k), key="k_use")
@@ -721,7 +849,7 @@ with tab_versions:
                        "for yourself whether to use versions.")
 
     st.markdown("#### Seating for this assignment")
-    seat_opts = ["Keep current seats", "Preferential seating: lowest predicted gain at the front"]
+    seat_opts = ["Keep current seats", "Preferential seating: farthest from 80% at the front"]
     if group_of and len(set(group_of.values())) > 1:
         seat_opts.insert(1, "Sit together by version color")
     seat_choice = st.radio("Would you like to re-group the student desks?", seat_opts, key="seat_choice")
@@ -731,17 +859,17 @@ with tab_versions:
     v_df = predict_class(s_students, v_base, with_range=False)
     if seat_choice.startswith("Sit together"):
         s_room.seat_in_groups(s_students, group_of, list(colors))
-        fig = s_room.build_figure(color_by="version", version_of=group_of, version_colors=colors,
+        fig = s_room.build_figure(grade_label=f"Grade {grade}", color_by="version", version_of=group_of, version_colors=colors,
                                   title_note=f" — {v_base.name}")
     else:
         if seat_choice.startswith("Preferential"):
             s_room.seat_front_first(s_students, dict(zip(v_df["student_id"], v_df["expected_gain"])))
             v_df = predict_class(s_students, v_base, with_range=False)
         if group_of:
-            fig = s_room.build_figure(color_by="version", version_of=group_of, version_colors=colors,
+            fig = s_room.build_figure(grade_label=f"Grade {grade}", color_by="version", version_of=group_of, version_colors=colors,
                                       title_note=f" — {v_base.name}")
         else:
-            fig = s_room.build_figure(color_by="prediction", predictions=v_df, title_note=f" — {v_base.name}")
+            fig = s_room.build_figure(grade_label=f"Grade {grade}", color_by="prediction", predictions=v_df, title_note=f" — {v_base.name}")
     fig.update_layout(height=520, title_font_size=13)
     st.plotly_chart(fig, width="stretch", key="seat_fig")
     if seat_choice != seat_opts[0]:
@@ -784,11 +912,11 @@ with tab_setup:
     l_cache = st.session_state.setdefault("setup_cache", {})
     if lesson not in l_cache:
         with st.spinner("Preparing the lesson…"):
-            l_students = generate_class(24, seed=l_seed, profile=l_prof)
+            l_students = generate_class(24, seed=l_seed, school_type=l_prof)
             l_cache[lesson] = recommender.recommend(l_students, l_a, "average")
     l_rec = l_cache[lesson]
     with st.container(border=True):
-        st.markdown(f"**{title}** — a {l_prof.replace('_', '-')} class of 24 synthetic students.")
+        st.markdown(f"**{title}** — a {cal.SCHOOL_TYPES[l_prof]['label'].lower()} class of 24 synthetic students.")
         st.caption(describe(l_a))
         plan = l_rec["plan"] or []
         st.markdown("**MIRROR suggests:** " + ("; ".join(p["change"] for p in plan) or "no changes"))

@@ -45,7 +45,7 @@ COLUMNS = (["experiment_id", "description", "skills", "difficulty", "steps", "re
            + [f"a_{c}" for c in CONDITION] + [f"b_{c}" for c in CONDITION]
            + ["observed_winner", "reliable", "coded_by", "coded_date", "notes"])
 POP_SIZE, POP_SEED = 2000, 59
-SAME = 0.05        # predicted gains closer than this (points) count as "about the same"
+SAME = 0.5         # predicted % correct closer than this (points) counts as "about the same"
 
 
 def ensure_template() -> None:
@@ -83,7 +83,7 @@ def run(pop=None) -> tuple[str, pd.DataFrame | None]:
     if df.empty:
         return head + (f"Not run yet: no experiments coded in {FILE}. See the top of validate_gains.py. "
                        "The data license must be confirmed first.\n"), None
-    pop = pop or generate_class(POP_SIZE, seed=POP_SEED, profile="typical")
+    pop = pop or generate_class(POP_SIZE, seed=POP_SEED, school_type="public")
     rows, problems = [], []
     for _, r in df.iterrows():
         try:
@@ -91,8 +91,8 @@ def run(pop=None) -> tuple[str, pd.DataFrame | None]:
         except Exception as e:
             problems.append(f"{r['experiment_id']}: {e}")
             continue
-        ga = predict_class(pop, a, with_range=False)["expected_gain"].mean()
-        gb = predict_class(pop, b, with_range=False)["expected_gain"].mean()
+        ga = predict_class(pop, a, with_range=False)["pct_correct"].mean() * 100
+        gb = predict_class(pop, b, with_range=False)["pct_correct"].mean() * 100
         same_settings = {k: v for k, v in vars(a).items() if k != "name"} == \
                         {k: v for k, v in vars(b).items() if k != "name"}
         pred = "not representable" if same_settings else ("none" if abs(ga - gb) < SAME else

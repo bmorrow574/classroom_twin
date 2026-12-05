@@ -1,44 +1,48 @@
 """
-calibration.py — Every number the twin is built on, in one place.
+calibration.py — Every number MIRROR is built on, in one place, with its source.
 
-Nothing here comes from real students. These are the settings used to
-GENERATE synthetic (made-up) students and to turn assignment features into
-predictions. Each value says where it comes from:
+Version 4 rule ("cite, fit, or remove"): every number that changes a prediction
+either (a) comes from a published source named next to it, or (b) was fitted by
+us from public data (tools/fit_kdd.py), or (c) was removed. Numbers that are
+display choices or teacher settings (not claims about students) are marked
+[SETTING]. Nothing comes from real students at your school.
 
-  [ASSUMPTION]  a starting guess. The direction is supported by research
-                (cited in README), but the exact size is ours to test.
-  [EDIT ME]     should be changed to describe your own school or class.
-  [SOURCE]      the number itself comes from a published source (see WEIGHT_SOURCES).
-
-Version 3: the success-rate target is 80% (Rosenshine, 2012) instead of 70%,
-every prediction weight has an entry in WEIGHT_SOURCES saying whether its
-number has a source, and three weights were added for the general (any-subject)
-layer: technical vocabulary and math demand.
-
+The full explanation for the team is in MIRROR_v4_how_it_works.docx.
 If you change a number, rerun:  python3 main.py   and   python3 validate.py
 """
 
-GRADE_LABEL = "Grade 9"           # the course name comes from the subject pack (subject_packs/)
-ID_PREFIX = "S9"          # student IDs look like S9-0001
-AGES = (14, 14, 15, 15)   # picked at random for each student
+from __future__ import annotations
+
+import json
+from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Algebra 1 skills and common misconceptions
+# Grades  [SETTING]
 # ---------------------------------------------------------------------------
-# skill: (name shown to teachers, how much easier/harder than average [ASSUMPTION])
+GRADES = tuple(range(6, 13))      # grades a teacher can choose
+DEFAULT_GRADE = 9
+GRADE_LABEL = "Grade 9"
+ID_PREFIX = "S"                   # student IDs look like S-0001 (S = synthetic)
+AGE_FOR_GRADE = {g: g + 5 for g in GRADES}   # usual US age at the start of the year (grade 9 → 14)
+
+# Math courses a teacher can pick from grade 6 up  [SETTING]
+MATH_COURSES = ("Grade 6 Math", "Grade 7 Math", "Grade 8 Math", "Algebra I", "Geometry",
+                "Algebra II", "Trigonometry", "Precalculus", "Calculus")
+
+# ---------------------------------------------------------------------------
+# Algebra skills and misconceptions  (labels only — they no longer change any
+# prediction in version 4; the AI still tags them so the teacher sees them)
+# ---------------------------------------------------------------------------
 SKILLS = {
-    "integers":               ("Operations with integers",          +0.8),
-    "fractions":              ("Fractions and rational numbers",    +0.2),
-    "proportional_reasoning": ("Ratios and proportional reasoning", +0.1),
-    "expressions":            ("Writing/simplifying expressions",    0.0),
-    "linear_equations":       ("Solving linear equations",          -0.2),
-    "graphing_lines":         ("Slope and graphing lines",          -0.4),
-    "exponents":              ("Exponents",                         -0.3),
-    "systems":                ("Systems of equations",              -0.9),
+    "integers":               ("Operations with integers", 0.0),
+    "fractions":              ("Fractions and rational numbers", 0.0),
+    "proportional_reasoning": ("Ratios and proportional reasoning", 0.0),
+    "expressions":            ("Writing/simplifying expressions", 0.0),
+    "linear_equations":       ("Solving linear equations", 0.0),
+    "graphing_lines":         ("Slope and graphing lines", 0.0),
+    "exponents":              ("Exponents", 0.0),
+    "systems":                ("Systems of equations", 0.0),
 }
-
-# Well-known algebra misconceptions. More can be added from the public Eedi
-# misconception dataset (see README).  id: (skill, description)
 MISCONCEPTIONS = {
     "neg_times_neg":          ("integers", "Thinks a negative times a negative is negative"),
     "subtract_negative":      ("integers", "Treats subtracting a negative as ordinary subtraction"),
@@ -55,115 +59,160 @@ MISCONCEPTIONS = {
     "negative_exponent_sign": ("exponents", "Thinks a negative exponent makes a number negative"),
     "systems_one_equation":   ("systems", "Solves one equation and stops"),
 }
-MISCONCEPTION_RATE = 0.55   # [ASSUMPTION] chance of holding a misconception when a skill is not yet learned
 
 # ---------------------------------------------------------------------------
-# Class profiles  [EDIT ME]  — describe the kind of class to simulate.
+# 1. WHO IS IN THE CLASS — synthetic students
 # ---------------------------------------------------------------------------
-CLASS_PROFILES = {
-    "typical": dict(math_mean=72, math_sd=12, reading_mean=74, reading_sd=11,
-                    frl=0.45, ell=0.10, iep=0.14, plan_504=0.05,
-                    no_internet_if_frl=0.20, no_internet_otherwise=0.04),
-    "high_need": dict(math_mean=64, math_sd=13, reading_mean=65, reading_sd=13,
-                      frl=0.80, ell=0.25, iep=0.18, plan_504=0.05,
-                      no_internet_if_frl=0.25, no_internet_otherwise=0.06),
-    "advanced": dict(math_mean=83, math_sd=9, reading_mean=82, reading_sd=9,
-                     frl=0.15, ell=0.04, iep=0.08, plan_504=0.06,
-                     no_internet_if_frl=0.10, no_internet_otherwise=0.02),
+# Every student gets a hidden "level" in math and in reading, measured in
+# standard deviations (SD) from the national average for their grade
+# (0 = average, +1 = one SD above). Group gaps come from NAEP 2013, Grade 8.
+NAEP_MATH_SD = 37        # NCES Digest 2019, Table 222.77 (Grade 8 math SD, 2013)
+NAEP_READING_SD = 34     # NCES (2015) Mapping State Proficiency Standards onto NAEP Scales (Grade 8 reading SD)
+NAEP_MATH_MEAN = 285     # NCES Digest 2019, Table 222.77 (Grade 8 math average, 2013)
+
+# Score gaps in NAEP points (not-in-group minus in-group), Grade 8, 2013.
+GAPS_POINTS = {
+    #           math  reading
+    "frl":  (27, None),  # math: NSB Science & Engineering Indicators 2018, Table 1-1 (297 vs 270).
+                         # Reading gap by student lunch eligibility was not found → not applied.
+    "ell":  (41, 45),    # math: NCES Digest 2019 Table 222.12 (287 vs 246); reading: Table 221.12 (270 vs 225)
+    "iep":  (40, 40),    # math: Table 222.12 (289 vs 249); reading: Table 221.12 (272 vs 232)
 }
-FRL_MATH_SHIFT = -0.30    # [ASSUMPTION] in standard deviations
-ELL_READING_SHIFT = -0.50 # [ASSUMPTION] in standard deviations
+GAPS_SD = {g: (m / NAEP_MATH_SD, None if r is None else r / NAEP_READING_SD)
+           for g, (m, r) in GAPS_POINTS.items()}
+
+# How strongly math and reading go together for the same student.
+MATH_READING_R = 0.55    # Singer & Strasser (2017), School Psychology Quarterly 32(4):435-448 (meta-analysis, r = .55)
+
+# NAEP Grade 8 math achievement-level cut scores (NAGB). Converted to SD units for display.
+NAEP_MATH_LEVELS = {"Basic": 262, "Proficient": 299, "Advanced": 333}
+
+# How common each group is.
+SCHOOL_TYPES = {
+    "public": dict(
+        label="Public school",
+        frl=0.533,        # NCES Digest 2023, Table 204.10 (2022-23: 53.3% eligible for free/reduced lunch)
+        ell=0.106,        # NCES Condition of Education 2024 (fall 2021: 10.6% English learners)
+        iep=0.15,         # NCES Condition of Education 2024 (2022-23: 15% served under IDEA)
+        plan_504=0.03,    # OCR Civil Rights Data Collection 2020-21 (3% served only under Section 504)
+        aid=None,
+        math_shift=(0.0, 0.0),
+        score_label="State end-of-grade / end-of-course style score",
+    ),
+    "independent": dict(
+        label="Independent school",
+        frl=0.0,          # independent schools do not use the lunch program
+        aid=0.262,        # NAIS 2024-25: median 26.2% of students receive financial aid (shown only; no
+                          # source links aid to achievement, so it does NOT change predictions)
+        ell=0.106, iep=0.15, plan_504=0.03,   # [SETTING] no national independent-school source found;
+                                              # public rates are the default — replace with your school's
+        # Independent-school students start between the national average (0) and the 2013 NAEP
+        # Catholic-minus-public Grade 8 math gap (295 - 284 = 11 points = 0.30 SD). Non-Catholic private
+        # schools did not meet NAEP reporting standards in 2013, so Catholic schools stand in.
+        # Source: NCEA summary of NAEP 2013 Report Card (public 284, Catholic 295).
+        math_shift=(0.0, 11 / 37),
+        score_label="ERB-style national percentile",
+    ),
+}
+
+# Annual growth in SD units between grades (Bloom, Hill, Black & Lipsey, 2008,
+# Journal of Research on Educational Effectiveness 1(4):289-328, Table 3, nationally normed tests).
+# Used ONLY when a student's grade differs from the course's grade (mixed-grade classes).
+GROWTH = {
+    "math":    {(5, 6): 0.41, (6, 7): 0.30, (7, 8): 0.32, (8, 9): 0.22, (9, 10): 0.25, (10, 11): 0.14, (11, 12): 0.01},
+    "reading": {(5, 6): 0.32, (6, 7): 0.23, (7, 8): 0.26, (8, 9): 0.24, (9, 10): 0.19, (10, 11): 0.19, (11, 12): 0.06},
+}
+
+
+def growth_between(subject: str, from_grade: int, to_grade: int) -> float:
+    """SD of growth from one grade to another (negative if going down)."""
+    if from_grade == to_grade:
+        return 0.0
+    lo, hi = sorted((from_grade, to_grade))
+    total = sum(GROWTH[subject].get((g, g + 1), 0.0) for g in range(lo, hi))
+    return total if to_grade > from_grade else -total
+
 
 # ---------------------------------------------------------------------------
-# How traits relate to each other  [ASSUMPTION]
+# 2. HOW HARD THE ASSIGNMENT IS — NAEP item statistics
 # ---------------------------------------------------------------------------
-# Order: math, reading, self_efficacy, math_anxiety, belonging, persistence, help_seeking
-# Directions follow large surveys (PISA 2022, HSLS:09): math anxiety goes down
-# as math scores go up; self-efficacy goes up. Exact sizes are placeholders to
-# replace with values computed from the public PISA/HSLS files.
-TRAIT_ORDER = ["math", "reading", "self_efficacy", "math_anxiety",
-               "belonging", "persistence", "help_seeking"]
-TRAIT_CORRELATIONS = [
-    # math  read   se    anx   bel   pers  help
-    [1.00, 0.70, 0.45, -0.35, 0.10, 0.25, 0.00],   # math
-    [0.70, 1.00, 0.25, -0.20, 0.10, 0.20, 0.00],   # reading
-    [0.45, 0.25, 1.00, -0.50, 0.25, 0.35, 0.15],   # self_efficacy
-    [-0.35, -0.20, -0.50, 1.00, -0.20, -0.15, -0.10],  # math_anxiety
-    [0.10, 0.10, 0.25, -0.20, 1.00, 0.20, 0.30],   # belonging
-    [0.25, 0.20, 0.35, -0.15, 0.20, 1.00, 0.20],   # persistence
-    [0.00, 0.00, 0.15, -0.10, 0.30, 0.20, 1.00],   # help_seeking
-]
+# NAEP 2022 Grade 8 mathematics, Algebra content area, 70 items with published
+# 3-parameter IRT item statistics. Items were split into five equal groups by
+# difficulty (b); the median b of each group is MIRROR's difficulty level 1-5.
+DIFFICULTY_B = {1: -0.92, 2: -0.20, 3: 0.43, 4: 1.03, 5: 1.46}
+NAEP_A = 0.90            # median discrimination of the same 70 items
+NAEP_D = 1.7             # standard IRT scaling constant
+MC_GUESS = 0.16          # median guessing parameter (c) of the multiple-choice items
 
 # ---------------------------------------------------------------------------
-# Prediction weights  [ASSUMPTION]  — the uncertainty range in every
-# prediction comes from letting each weight vary by +/- UNCERTAINTY.
+# 3. WHAT CHANGES A STUDENT'S CHANCE — each with a published or fitted size
 # ---------------------------------------------------------------------------
-POINTS_PER_SD = 10.0      # 1 standard deviation = 10 points on the 0-100 score scale
-UNCERTAINTY = 0.40        # each weight may be 40% higher or lower than listed
-UNCERTAINTY_DRAWS = 200   # how many times the model reruns to build the range
+KDD_FIT = Path(__file__).with_name("data") / "kdd_fit.json"
+
+
+def _kdd(key: str, default: float) -> float:
+    try:
+        return float(json.loads(KDD_FIT.read_text())[key])
+    except Exception:
+        return default
+
 
 MODEL_WEIGHTS = {
-    # --- chance of answering correctly (log-odds scale) ---
-    "difficulty_step":        0.90,  # each rubric level (1-5) makes the task this much harder
-    "anxiety_on_hard_tasks":  0.30,  # high math anxiety lowers success when the MATH load is 3+
-    "self_efficacy":          0.20,  # math confidence raises success (scaled by how much math the task has)
-    "reading_load_weak":      0.25,  # per reading-load level above 2, for weak readers / ELL
-    "vocab_load_weak":        0.20,  # per technical-vocabulary level above 2, for weak readers / ELL
-    "math_demand_weak":       0.20,  # non-math subjects: per math-demand level above 2, math score < 65
-    "misconception_hit":      0.35,  # per misconception the student holds in the assignment's skills
-    "scaffold_stretch":       0.40,  # hints/chunked steps help when the task is above the student
-    "worked_examples_low":    0.30,  # worked examples help students who have not learned the skill
-    "group_belonging":        0.20,  # group work helps students who feel they belong...
-    "group_low_belonging":    0.10,  # ...and slightly hurts those who do not
-    "mc_guessing":            0.25,  # multiple-choice floor (4 options)
-
-    # --- chance of finishing ---
-    "no_internet":            0.45,  # online homework without home internet
-    "low_persistence_steps":  0.05,  # per step above 2, for low-persistence students
-    "stuck_no_help":          0.10,  # likely stuck + rarely asks for help + no scaffolding
-    "single_adult_homework":  0.05,  # less adult time at home (homework only)
-    "iep_unscaffolded":       0.15,  # IEP student without scaffolding
-
-    # --- learning gain ---
-    "max_effect_sd":          0.25,  # best case for ONE well-matched assignment, in SD
-    "best_success_rate":      0.80,  # gain peaks when the student gets ~80% right  [SOURCE: Rosenshine 2012]
-    "fit_width":              0.25,  # how quickly gain falls off away from that peak
-    "feedback_immediate":     0.30,  # +30% gain with immediate feedback
-    "feedback_end":           0.10,  # +10% with feedback at the end
-    "targets_misconception":  0.25,  # +25% if the assignment addresses a misconception the student has
-    "worked_examples_gain":   0.15,  # +15% for low-mastery students
-    "persistence_gain":       0.10,  # persistence 1 → -10%, 5 → +10%
+    # Graded test or quiz vs. ungraded work. NAEP is a no-stakes test, so students try
+    # harder when it counts. Wise & DeMars (2005), Educational Assessment 10(1):1-17: d ≈ 0.6.
+    "graded_boost_sd":     0.60,
+    # Topic not yet fully practiced. Fitted by us from KDD Cup 2010 (Carnegie Learning) logs:
+    # first-try success rises 0.405 log-odds from tries 1-3 to tries 7-11 (same students).
+    "untaught_logit":      _kdd("pooled_logit_rise", 0.405),
+    # Each support that fits the student (scaffolding, worked example, immediate feedback,
+    # group work, word bank for English learners). Lortie-Forgues & Inglis (2019),
+    # Educational Researcher 48(3):158-166: average effect in 141 large school RCTs = 0.06 SD.
+    "support_each_sd":     0.06,
+    # All supports together are capped at 0.20 SD — Kraft (2020), Educational Researcher
+    # 49(4):241-253: 0.20 SD or more is a "large" effect for a school intervention.
+    "support_cap_sd":      0.20,
+    # Independent school: middle of the range in SCHOOL_TYPES (0 to 0.30 SD).
+    "independent_shift_sd": 11 / 37 / 2,
+    # Target success rate (Rosenshine, 2012, American Educator 36(1):12-39: about 80%).
+    "best_success_rate":   0.80,
 }
 
-# Where each number comes from. "SOURCE" means a published source gives the
-# number (or a value it rounds to). "ASSUMPTION" means research supports the
-# DIRECTION (cited where known) but no source gives the size — the number is
-# ours, it is varied ±40% in every prediction, and it should be described as an
-# assumption in the paper. Nothing here was made up to look like a source.
-ROSENSHINE = ("Rosenshine (2012), Principles of Instruction, American Educator 36(1):12-39 — "
-              "recommends an optimal success rate of about 80%")
-HATTIE = ("Hattie & Timperley (2007), Review of Educational Research 77(1):81-112; Wisniewski, Zierer & "
-          "Hattie (2020), Frontiers in Psychology 10:3087 (feedback d = 0.48, heterogeneous)")
-KALYUGA = "Kalyuga, Ayres, Chandler & Sweller (2003), Educational Psychologist 38(1):23-31 (expertise reversal)"
+# Every prediction is rerun UNCERTAINTY_DRAWS times with each value drawn from its
+# published range; the 10th-90th percentile of those runs is the "likely range".
+RANGES = {
+    "graded_boost_sd":      (0.08, 0.60),   # low end: Braun, Kirsch & Yamamoto (2011), Teachers College
+                                            # Record 113(11) — NAEP money incentives, 0.08-0.25 SD
+    "untaught_logit":       (_kdd("pooled_logit_rise", 0.405), _kdd("pooled_logit_rise_test", 0.655)),
+    "support_each_sd":      (0.00, 0.12),   # Lortie-Forgues & Inglis: average 0.06, many near zero
+    "independent_shift_sd": (0.0, 11 / 37),
+}
+UNCERTAINTY_DRAWS = 200
+# The single "best guess" for each ranged value is the MIDDLE of its range, so the
+# best guess always sits inside the likely range:
+#   graded test (0.08 + 0.60) / 2 = 0.34 SD; not-yet-practiced (0.405 + 0.655) / 2 = 0.53 log-odds.
+for _k, (_lo, _hi) in RANGES.items():
+    MODEL_WEIGHTS[_k] = (_lo + _hi) / 2
+
+# Where each number comes from (shown in the app and in the team document).
 WEIGHT_SOURCES = {
-    "best_success_rate":     ("SOURCE", ROSENSHINE),
-    "feedback_immediate":    ("ASSUMPTION", "Direction: " + HATTIE + ". No source gives +30%; evidence on "
-                                            "immediate vs. delayed feedback is mixed."),
-    "feedback_end":          ("ASSUMPTION", "Direction: " + HATTIE + ". No source gives +10%."),
-    "worked_examples_low":   ("ASSUMPTION", "Shape (helps novices, not experts): " + KALYUGA + ". Size is ours."),
-    "worked_examples_gain":  ("ASSUMPTION", "Shape: " + KALYUGA + ". Size is ours."),
-    "anxiety_on_hard_tasks": ("ASSUMPTION", "Direction: math anxiety goes with lower math performance "
-                                            "(OECD PISA 2022). Size is ours."),
-    "max_effect_sd":         ("ASSUMPTION", "No source found for the 0.25 SD (2.5-point) ceiling for one "
-                                            "assignment. Candidates to check: published effect-size benchmarks."),
-    "mc_guessing":           ("SOURCE", "Arithmetic: 1 in 4 chance of guessing right with 4 options."),
+    "graded_boost_sd": ("SOURCE", "Wise & DeMars (2005), Educational Assessment 10(1):1-17 (d ≈ 0.59); "
+                                  "low end Braun, Kirsch & Yamamoto (2011), Teachers College Record 113(11)."),
+    "untaught_logit": ("FITTED", "Fitted by MIRROR from KDD Cup 2010 Algebra data (tools/fit_kdd.py): "
+                                 "0.405 log-odds in 2005-07, 0.655 in 2008-09."),
+    "support_each_sd": ("SOURCE", "Lortie-Forgues & Inglis (2019), Educational Researcher 48(3):158-166."),
+    "support_cap_sd": ("SOURCE", "Kraft (2020), Educational Researcher 49(4):241-253."),
+    "independent_shift_sd": ("SOURCE", "NAEP 2013 Grade 8 math, public 284 vs. Catholic 295 (NCEA summary); "
+                                       "SD 37 from NCES Digest Table 222.77."),
+    "best_success_rate": ("SOURCE", "Rosenshine (2012), Principles of Instruction, American Educator 36(1):12-39."),
 }
-# Every weight without an entry above is an [ASSUMPTION] with no source for its size.
-for _k in MODEL_WEIGHTS:
-    WEIGHT_SOURCES.setdefault(_k, ("ASSUMPTION", "No source found for this number; direction from the "
-                                                 "research cited in README. Varied ±40% in every prediction."))
-UNCERTAINTY_SOURCE = ("ASSUMPTION", "No source found for ±40%. Candidate to check: confidence intervals "
-                                    "from meta-analyses.")
+
+# Removed in version 4 (no published size could be found):
+REMOVED = [
+    "math anxiety and self-efficacy adjustments", "misconception penalty", "group work × sense of belonging",
+    "persistence and help-seeking", "one adult at home", "IEP without scaffolding", "attendance and chance of finishing",
+    "reading-load and vocabulary penalties (now flags only)", "gain fall-off width around 80%",
+    "skill-by-skill knowledge and skill difficulty offsets",
+]
 
 # Columns used ONLY to audit fairness — never prediction inputs.
-EQUITY_COLUMNS = ("race_ethnicity", "gender", "adults_in_home", "frl", "ell", "iep")
+EQUITY_COLUMNS = ("race_ethnicity", "gender", "frl", "ell", "iep")

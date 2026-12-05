@@ -68,31 +68,31 @@ def ensure_templates():
 # ---------------------------------------------------------------------------
 
 def check_population(pop) -> str:
+    """Do the synthetic students reproduce the published numbers they were built from?"""
     df = pd.DataFrame([s.to_flat_dict() for s in pop])
-    col = {"math": "score_math", "reading": "score_reading", "self_efficacy": "trait_self_efficacy",
-           "math_anxiety": "trait_math_anxiety", "belonging": "trait_belonging",
-           "persistence": "trait_persistence", "help_seeking": "trait_help_seeking"}
-    rows = []
-    for i, a in enumerate(cal.TRAIT_ORDER):
-        for j, b in enumerate(cal.TRAIT_ORDER):
-            if j > i and (a in ("math", "self_efficacy") or b == "math_anxiety"):
-                rows.append({"pair": f"{a} ↔ {b}", "target": cal.TRAIT_CORRELATIONS[i][j],
-                             "generated": round(df[col[a]].corr(df[col[b]]), 2)})
-    t = pd.DataFrame(rows)
-    t["difference"] = (t["generated"] - t["target"]).round(2)
-    prof = cal.CLASS_PROFILES["typical"]
+    prof = cal.SCHOOL_TYPES["public"]
     rates = pd.DataFrame([
-        {"group": "free/reduced lunch", "target": prof["frl"], "generated": round(df["ses_free_reduced_lunch"].mean(), 2)},
-        {"group": "English learners", "target": prof["ell"], "generated": round(df["ses_english_language_learner"].mean(), 2)},
-        {"group": "IEP", "target": prof["iep"], "generated": round(df["profile_has_iep"].mean(), 2)},
+        {"group": "free/reduced lunch", "target": prof["frl"], "generated": round(df["ses_free_reduced_lunch"].mean(), 3)},
+        {"group": "English learners", "target": prof["ell"], "generated": round(df["ses_english_language_learner"].mean(), 3)},
+        {"group": "IEP", "target": prof["iep"], "generated": round(df["profile_has_iep"].mean(), 3)},
     ])
-    worst = t["difference"].abs().max()
-    return (f"## 1. Realistic synthetic students\n\n{POP_SIZE} synthetic students, 'typical' profile.\n\n"
-            f"How traits relate (correlations; targets are the settings in calibration.py):\n\n{_table(t)}\n\n"
-            f"Largest difference from target: {worst:.2f} "
-            f"({'close match' if worst <= 0.1 else 'check calibration'}). Small differences are expected because "
-            f"scores are capped at 0-100 and traits are rounded to a 1-5 scale.\n\n"
-            f"Group sizes:\n\n{_table(rates)}\n")
+    rows = []
+    for g, col in (("frl", "ses_free_reduced_lunch"), ("ell", "ses_english_language_learner"),
+                   ("iep", "profile_has_iep")):
+        for i, (subj, sd) in enumerate((("math", cal.NAEP_MATH_SD), ("reading", cal.NAEP_READING_SD))):
+            target = cal.GAPS_POINTS[g][i]
+            if target is None:
+                continue
+            th = df[f"theta_{subj}"]
+            gen = (th[~df[col]].mean() - th[df[col]].mean()) * sd
+            rows.append({"gap": f"{g} — {subj}", "NAEP 2013 (points)": target, "generated (points)": round(gen, 1)})
+    gaps = pd.DataFrame(rows)
+    r = round(df["theta_math"].corr(df["theta_reading"]), 2)
+    return (f"## 1. Realistic synthetic students\n\n{POP_SIZE} synthetic students, public-school settings.\n\n"
+            f"Group sizes (targets from NCES / OCR):\n\n{_table(rates)}\n\n"
+            f"Score gaps (targets from NAEP 2013 Grade 8):\n\n{_table(gaps)}\n\n"
+            f"Math-reading correlation: {r} (within-group value {cal.MATH_READING_R} from Singer & Strasser, 2017; "
+            f"the shared group gaps add to it).\n")
 
 
 # ---------------------------------------------------------------------------
@@ -247,20 +247,19 @@ def check_fairness(pop) -> str:
         df = predict_class(pop, a, with_range=False)
         row = {"assignment": a.name}
         for col in ("race_ethnicity", "gender", "frl", "ell", "iep"):
-            g = df.groupby(col)["expected_gain"].agg(["mean", "count"])
+            g = (df.assign(pc=df["pct_correct"] * 100)).groupby(col)["pc"].agg(["mean", "count"])
             g = g[g["count"] >= MIN_GROUP]
-            row[f"{col} gap"] = round(g["mean"].max() - g["mean"].min(), 2) if len(g) > 1 else ""
+            row[f"{col} gap"] = round(g["mean"].max() - g["mean"].min(), 1) if len(g) > 1 else ""
         rows.append(row)
     t = pd.DataFrame(rows)
     return ("## 4. Fairness audit\n\n"
-            f"Largest difference in average predicted gain (points) between groups, {POP_SIZE} synthetic "
+            f"Largest difference in average predicted % correct (points) between groups, {POP_SIZE} synthetic "
             f"students; groups smaller than {MIN_GROUP} are left out because their averages are too noisy:\n\n"
             f"{_table(t)}\n\n"
             "- **Race and gender** are never used to make predictions, so their gaps should be close to zero; "
             "any remaining gap is random noise from group size.\n"
-            "- **FRL, ELL and IEP** gaps come from real barriers the model includes (e.g., no home internet, "
-            "heavy reading load, no scaffolding). They show where an assignment may need support, "
-            "not what students are capable of.\n")
+            "- **FRL, ELL and IEP** gaps come from the NAEP 2013 group gaps the students are generated with. "
+            "They show where an assignment may need support, not what any student is capable of.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -294,9 +293,9 @@ def check_version_fairness(pop) -> str:
 
 def main():
     ensure_templates()
-    pop = generate_class(POP_SIZE, seed=POP_SEED, profile="typical")
+    pop = generate_class(POP_SIZE, seed=POP_SEED, school_type="public")
     naep_text, naep_res = check_naep(pop)
-    parts = [f"# Validation report — {cal.GRADE_LABEL} classroom twin\n\n"
+    parts = [f"# Validation report — MIRROR classroom twin (version 4)\n\n"
              f"Generated {dt.date.today().isoformat()}. No student data was used: all students are synthetic, "
              f"and the only real data are public, aggregate test results and blank assignments.\n",
              check_population(pop), naep_text, check_reader(), check_fairness(pop),
@@ -305,9 +304,9 @@ def main():
              "- It tests whether the twin's **predicted percent correct** matches real public results (NAEP), "
              "whether the **AI reader** is consistent, and — once experiments are coded — whether the twin picks "
              "the winner of real ASSISTments experiments.\n"
-             "- It does **not** prove the size of predicted **learning gains**. Most weights are assumptions "
-             "(see WEIGHT_SOURCES in calibration.py) and are shown with a range. Testing them properly needs a "
-             "consented, de-identified classroom pilot (next phase).\n"]
+             "- Every value that changes a prediction has a published or fitted source (WEIGHT_SOURCES in "
+             "calibration.py) and is shown with its range. Whether those published sizes hold in OUR "
+             "classrooms still needs a consented, de-identified classroom pilot (next phase).\n"]
     REPORT.write_text("\n".join(parts))
     if naep_res is not None:
         naep_chart(naep_res)

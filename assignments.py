@@ -1,19 +1,20 @@
 """
-assignments.py — Describe an assignment and predict, for each synthetic
-student and for the whole class:
+assignments.py — Describe an assignment and predict, for each synthetic student:
 
-  1. predicted % correct     — can be checked against real public test data (validate.py)
-  2. chance of completing it
-  3. expected learning gain  — with a low-high range, because it rests on assumptions
+  1. predicted % correct, with a likely range  (the main prediction)
+  2. distance from the 80% success target      (used to rank changes and versions)
 
-The model is RULE-BASED and explainable: every prediction lists its reasons.
-All weights live in calibration.py.
+Version 4 model (every number in calibration.py with its source):
+  * Difficulty level 1-5 = the median difficulty (b) of one fifth of 70 NAEP 2022
+    Grade 8 algebra items. Chance correct = NAEP's own 3-parameter IRT formula.
+  * Student level = hidden math/reading level (SD from the national average),
+    moved for mixed grades (Bloom et al., 2008), independent schools (NAEP 2013),
+    graded tests (Wise & DeMars, 2005), supports (Lortie-Forgues & Inglis, 2019,
+    capped by Kraft, 2020) and topics not yet practiced (fitted from KDD Cup 2010).
+  * Reading load, vocabulary, math demand and home internet are FLAGS only:
+    no published size was found, so they never change a number.
 
 Race and gender are never inputs. They are used only in equity_report().
-
-Version 3: any subject (subject packs in subject_packs/), two general settings —
-technical vocabulary (vocab_load) and math demand (math_demand) — and gain peaks
-at about 80% correct (Rosenshine, 2012) instead of 70%.
 """
 
 from __future__ import annotations
@@ -31,6 +32,11 @@ import subjects
 from students import Student
 from subjects import SUBJECTS
 FEEDBACK = ("none", "end", "immediate")
+TAUGHT = ("not_yet", "being_taught", "taught", "review")
+TAUGHT_NAMES = {"not_yet": "Not yet taught", "being_taught": "Being taught now", "taught": "Already taught",
+                "review": "Review"}
+ASSIGNMENT_TYPES = ("Graded Assessment (test/quiz)", "Long-Term Project (individual)", "Long-Term Project (group)",
+                    "Homework", "Classwork (graded)", "Classwork (ungraded)", "Custom")
 ITEM_TYPES = ("open", "mc")
 
 
@@ -52,6 +58,18 @@ class Assignment:
     item_type: str = "open"               # "mc" adds a guessing floor
     vocab_load: int = 1                   # 1 (everyday words) - 5 (dense technical vocabulary)
     math_demand: int = 1                  # non-math subjects: 1 (no math) - 5 (heavy math). Ignored for math.
+    grade: int = 9                        # grade level of the class (6-12); used by the AI reader and rewriter
+    language: str = ""                    # world language only: the target language (e.g. "Spanish")
+    graded: bool = False                  # graded test or quiz (students try harder than on NAEP)
+    taught: str = "taught"                # not_yet | being_taught | taught | review
+    glossary: bool = False                # word bank / glossary of technical terms
+    assignment_type: str = "Classwork"    # see ASSIGNMENT_TYPES
+    course: str = ""                      # math course (Algebra I, Geometry, ...) or blank
+    minutes: int = 0                      # time allowed in minutes (0 = not given)
+    days: int = 0                         # or in days (long-term projects)
+    topic: str = ""                       # Common Core domain (label only)
+    teacher: str = ""                     # whose lesson bank it belongs to
+    criteria: str = ""                    # custom assignment type: teacher-approved criteria (label only)
 
     def __post_init__(self):
         problems = []
@@ -59,13 +77,17 @@ class Assignment:
         if self.subject not in SUBJECTS:
             problems.append(f"subject must be one of {SUBJECTS}")
         elif not subjects.pack(self.subject)["skill_layer"] and (self.skills or self.targets_misconceptions):
-            problems.append("skills and misconceptions are only used for math (Algebra 1)")
+            self.skills, self.targets_misconceptions = [], []      # labels only; math subjects only
+        if self.taught not in TAUGHT:
+            problems.append(f"taught must be one of {TAUGHT}")
         bad = [s for s in self.skills if s not in cal.SKILLS]
         if bad:
             problems.append(f"unknown skills {bad}; allowed: {list(cal.SKILLS)}")
         bad = [m for m in self.targets_misconceptions if m not in cal.MISCONCEPTIONS]
         if bad:
             problems.append(f"unknown misconceptions {bad}")
+        if self.grade not in cal.GRADES:
+            problems.append(f"grade must be one of {list(cal.GRADES)}")
         for name in ("difficulty", "reading_load", "steps", "vocab_load", "math_demand"):
             if not 1 <= int(getattr(self, name)) <= 5:
                 problems.append(f"{name} must be 1-5")
@@ -105,159 +127,152 @@ def _logit(p: float) -> float:
     return math.log(p / (1 - p))
 
 
+def course_theta(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS) -> tuple[float, float]:
+    """The student's level for THIS assignment (SD units, relative to students in the course's grade)
+    and the share of it that is math (1 = all math)."""
+    is_math = subjects.pack(a.subject)["math_is_the_subject"]
+    share = 1.0 if is_math else (a.math_demand - 1) / 4
+    th_m = s.theta_math - cal.growth_between("math", s.grade, a.grade)
+    th_text = subjects.subject_theta(s, a.subject) - cal.growth_between("reading", s.grade, a.grade)
+    th = share * th_m + (1 - share) * (th_m if is_math else th_text)
+    if s.school_type == "independent":
+        th += share * w["independent_shift_sd"]       # source is math only; reading not shifted
+    return th, share
+
+
+def _p(theta: float, a: Assignment, w: dict) -> float:
+    logit = cal.NAEP_D * cal.NAEP_A * (theta - cal.DIFFICULTY_B[int(a.difficulty)])
+    if a.taught in ("not_yet", "being_taught"):
+        logit -= w["untaught_logit"]
+    p = 1 / (1 + math.exp(-logit))
+    if a.item_type == "mc":
+        p = cal.MC_GUESS + (1 - cal.MC_GUESS) * p
+    return p
+
+
+def supports_for(s: Student, a: Assignment, p_without: float) -> list[str]:
+    """Supports that fit this student. Scaffolding and worked examples help students who are
+    not yet succeeding (expertise reversal: Kalyuga et al., 2003), so they count only below 50%."""
+    out = []
+    if a.scaffolded and p_without < 0.5:
+        out.append("scaffolding on a stretch task")
+    if a.worked_examples and p_without < 0.5:
+        out.append("a worked example")
+    if a.feedback == "immediate":
+        out.append("immediate feedback")
+    if a.group_work:
+        out.append("group work")
+    if a.glossary and s.ses.english_language_learner:
+        out.append("a word bank for an English learner")
+    return out
+
+
 def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
                     use_traits: bool = True) -> Prediction:
-    """use_traits=False is the BASELINE model: subject score only, no knowledge,
-    misconceptions, or learner traits. validate.py compares the two."""
-    t, factors = s.traits, []
-    weak_reader = s.ses.english_language_learner or s.scores.reading < 65
-    is_math = subjects.pack(a.subject)["math_is_the_subject"]
-    math_load = a.difficulty if is_math else a.math_demand      # how much math the task asks for
-    math_share = 1.0 if is_math else (a.math_demand - 1) / 4     # 0 = no math, 1 = all math
-
-    # ---------- 1. chance of answering correctly ----------
-    if use_traits and a.skills:
-        mastery = sum(s.knowledge[k] for k in a.skills) / len(a.skills)
-        ability = _logit(mastery)
-    else:
-        score = subjects.subject_score(s.scores, a.subject)
-        ability = (score - 72) / 12 * 1.2
-        mastery = _sigmoid(ability)
-    task = (a.difficulty - 3.5) * w["difficulty_step"]   # level 3 ≈ 60% for an average student
-    gap = ability - task
-    adj = 0.0
-
+    """use_traits=False is the BASELINE model: the student's level and the NAEP difficulty only
+    (no graded-test, support, school-type or taught-yet adjustments). validate.py compares the two."""
+    factors: list[str] = []
+    th, share = course_theta(s, a, w) if use_traits else course_theta(s, a, {**w, "independent_shift_sd": 0})
     if use_traits:
-        if math_load >= 3 and t.math_anxiety > 3:
-            adj -= w["anxiety_on_hard_tasks"] * (t.math_anxiety - 3) / 2
-            factors.append("Math anxiety on a demanding task" if is_math
-                           else "Math anxiety on a math-heavy task")
-        adj += w["self_efficacy"] * (t.self_efficacy - 3) / 2 * math_share
-        held = [m for m in s.misconceptions if cal.MISCONCEPTIONS[m][0] in a.skills]
-        if held:
-            adj -= w["misconception_hit"] * len(held)
-            factors.append("Holds misconception: " + ", ".join(cal.MISCONCEPTIONS[m][1] for m in held))
-        if a.worked_examples and mastery < 0.5:
-            adj += w["worked_examples_low"]
-            factors.append("Worked examples support an unlearned skill")
-        if a.group_work:
-            if t.belonging >= 3:
-                adj += w["group_belonging"]
-                factors.append("Group work + feels part of the class")
-            elif t.belonging < 2.5:
-                adj -= w["group_low_belonging"]
-                factors.append("Group work + low sense of belonging")
+        if a.graded:
+            th += w["graded_boost_sd"]
+            factors.append("Graded test/quiz (students try harder than on the no-stakes NAEP)")
+        sup = supports_for(s, a, _p(th, a, w))
+        if sup:
+            th += min(w["support_cap_sd"], w["support_each_sd"] * len(sup))
+            factors.append("Supports that fit: " + ", ".join(sup))
+        if a.taught == "not_yet":
+            factors.append("Not yet taught: uses the smallest measured drop; the real drop is likely bigger")
+        elif a.taught == "being_taught":
+            factors.append("Being taught now (early practice)")
+        if s.grade != a.grade:
+            factors.append(f"Grade {s.grade} student in a grade {a.grade} course")
+    else:
+        a = Assignment(**{**asdict(a), "taught": "taught"})
+    p = _p(th, a, w)
+    target = w["best_success_rate"]
+    if p < target - 0.10:
+        factors.insert(0, "Below the 70-90% zone (hard right now)")
+    elif p > target + 0.10:
+        factors.insert(0, "Above the 70-90% zone (little challenge)")
+    else:
+        factors.insert(0, "In the 70-90% zone")
+
+    # ---- flags: shown to the teacher, never change the number ----
+    weak_reader = s.ses.english_language_learner or s.scores.reading < 25
     if weak_reader and a.reading_load > 2:
-        adj -= w["reading_load_weak"] * (a.reading_load - 2)
-        factors.append("Heavy reading load for this student")
+        factors.append("Flag: heavy reading for this student")
     if weak_reader and a.vocab_load > 2:
-        adj -= w["vocab_load_weak"] * (a.vocab_load - 2)
-        factors.append("Hard technical vocabulary for this student")
-    if not is_math and a.math_demand > 2 and s.scores.math < 65:
-        adj -= w["math_demand_weak"] * (a.math_demand - 2)
-        factors.append("Math-heavy task for a student who struggles in math")
-    if a.scaffolded and gap < 0:
-        adj += w["scaffold_stretch"]
-        factors.append("Scaffolding supports a stretch task")
+        factors.append("Flag: hard technical vocabulary for this student")
+    if share < 1 and a.math_demand > 2 and s.scores.math < 25:
+        factors.append("Flag: math-heavy task for a student who scores low in math")
+    if a.homework and a.requires_internet:
+        factors.append("Flag: online homework — check home internet access")
 
-    p = _sigmoid(gap + adj)
-    if p < 0.25:
-        factors.insert(0, "Too hard right now")
-    elif p > 0.92:
-        factors.insert(0, "Too easy — little to learn")
-    else:
-        factors.insert(0, "Workable challenge level")
-    if a.item_type == "mc":
-        p = w["mc_guessing"] + (1 - w["mc_guessing"]) * p
-
-    # ---------- 2. chance of finishing ----------
-    c = s.profile.attendance_rate if not a.homework else 0.9
-    if a.homework and a.requires_internet and not s.ses.home_internet:
-        c -= w["no_internet"]
-        factors.append("No home internet for online homework")
-    if a.homework and s.demographics and s.demographics.adults_in_home == 1:
-        c -= w["single_adult_homework"]
-        factors.append("One adult at home (less homework help time)")
-    if s.profile.has_iep and not a.scaffolded:
-        c -= w["iep_unscaffolded"]
-        factors.append("IEP student without scaffolding")
-    if use_traits:
-        if t.persistence < 3 and a.steps > 2:
-            c -= w["low_persistence_steps"] * (a.steps - 2) * (3 - t.persistence)
-            factors.append("Long multi-step task + low persistence")
-        if p < 0.35 and t.help_seeking < 2.5 and not a.scaffolded:
-            c -= w["stuck_no_help"]
-            factors.append("Likely to get stuck and not ask for help")
-    c = max(0.05, min(1.0, c))
-
-    # ---------- 3. expected learning gain ----------
-    fit = math.exp(-((p - w["best_success_rate"]) / w["fit_width"]) ** 2)
-    gain = w["max_effect_sd"] * cal.POINTS_PER_SD * fit
-    if a.feedback == "immediate":
-        gain *= 1 + w["feedback_immediate"]
-    elif a.feedback == "end":
-        gain *= 1 + w["feedback_end"]
-    if use_traits:
-        if set(a.targets_misconceptions) & set(s.misconceptions):
-            gain *= 1 + w["targets_misconception"]
-            factors.append("Assignment addresses a misconception this student has")
-        if a.worked_examples and mastery < 0.5:
-            gain *= 1 + w["worked_examples_gain"]
-        gain *= 1 + w["persistence_gain"] * (t.persistence - 3) / 2
-    gain *= c
-
-    return Prediction(s.student_id, round(p, 3), round(c, 3), round(gain, 2), factors)
+    fit = -round(100 * abs(p - target), 1)
+    return Prediction(s.student_id, round(p, 3), 1.0, fit, factors)
 
 
 def _jittered(rng: random.Random) -> dict:
-    u = cal.UNCERTAINTY
-    return {k: v * rng.uniform(1 - u, 1 + u) for k, v in cal.MODEL_WEIGHTS.items()}
+    """One draw of every value from its published range (calibration.RANGES)."""
+    w = dict(cal.MODEL_WEIGHTS)
+    for k, (lo, hi) in cal.RANGES.items():
+        w[k] = rng.uniform(lo, hi)
+    return w
 
 
 def predict_class(students: list[Student], a: Assignment, use_traits: bool = True,
                   with_range: bool = True, seed: int = 7) -> pd.DataFrame:
-    """One row per student, lowest expected gain first (= who needs attention).
-    gain_low / gain_high: 10th-90th percentile when the weights are varied."""
+    """One row per student, farthest from the 80% target first (= who needs attention).
+    pct_low / pct_high: 10th-90th percentile of % correct when every sourced value is drawn
+    from its published range (calibration.RANGES)."""
     rng = random.Random(seed)
     draws = [_jittered(rng) for _ in range(cal.UNCERTAINTY_DRAWS)] if with_range else []
     rows = []
     for s in students:
         pr = predict_student(s, a, use_traits=use_traits)
         row = {
-            "student_id": s.student_id, "desk": s.desk_number,
-            "current_score": subjects.subject_score(s.scores, a.subject),
+            "student_id": s.student_id, "name": s.display_name, "grade": s.grade, "desk": s.desk_number,
+            "flags": ", ".join(s.flags()),
+            "current_score": subjects.subject_percentile(s, a.subject),
             "pct_correct": pr.pct_correct, "completion_prob": pr.completion,
             "expected_gain": pr.expected_gain,
         }
         if draws:
-            g = sorted(predict_student(s, a, w, use_traits).expected_gain for w in draws)
-            row["gain_low"] = g[int(0.10 * len(g))]
-            row["gain_high"] = g[int(0.90 * len(g)) - 1]
+            runs = [predict_student(s, a, w, use_traits) for w in draws]
+            p = sorted(r.pct_correct for r in runs)
+            g = sorted(r.expected_gain for r in runs)
+            row["pct_low"], row["pct_high"] = p[int(0.10 * len(p))], p[int(0.90 * len(p)) - 1]
+            row["gain_low"], row["gain_high"] = g[int(0.10 * len(g))], g[int(0.90 * len(g)) - 1]
         row.update({
             "frl": s.ses.free_reduced_lunch, "ell": s.ses.english_language_learner,
             "iep": s.profile.has_iep,
             "race_ethnicity": s.demographics.race_ethnicity,
             "gender": s.demographics.gender,
-            "adults_in_home": s.demographics.adults_in_home,
             "why": "; ".join(pr.factors),
         })
         rows.append(row)
     return pd.DataFrame(rows).sort_values("expected_gain").reset_index(drop=True)
 
 
+def in_zone(df: pd.DataFrame) -> pd.Series:
+    return (df["pct_correct"] - cal.MODEL_WEIGHTS["best_success_rate"]).abs() <= 0.10
+
+
 def class_summary(df: pd.DataFrame, a: Assignment) -> dict:
     out = {
         "assignment": a.name,
         "pct_correct": round(df["pct_correct"].mean() * 100),
-        "mean_gain": round(df["expected_gain"].mean(), 2),
+        "mean_gain": round(df["expected_gain"].mean(), 1),     # average points from the 80% target
     }
-    if "gain_low" in df:
-        out["gain_range"] = f"{df['gain_low'].mean():.1f}-{df['gain_high'].mean():.1f}"
-    out["pct_benefiting"] = round((df["expected_gain"] >= 1.0).mean() * 100)
-    out["completion"] = round(df["completion_prob"].mean(), 2)
+    if "pct_low" in df:
+        out["pct_range"] = f"{df['pct_low'].mean() * 100:.0f}-{df['pct_high'].mean() * 100:.0f}%"
+    out["pct_benefiting"] = round(in_zone(df).mean() * 100)     # % of students in the 70-90% zone
+    out["pct_below"] = round((df["pct_correct"] < 0.70).mean() * 100)
+    out["pct_above"] = round((df["pct_correct"] > 0.90).mean() * 100)
     for g in ("frl", "ell", "iep"):
         sub = df[df[g]]
-        out[f"gain_{g}"] = round(sub["expected_gain"].mean(), 2) if len(sub) else None
+        out[f"pct_{g}"] = round(sub["pct_correct"].mean() * 100) if len(sub) else None
     return out
 
 
@@ -267,17 +282,18 @@ def compare_assignments(students, assignments) -> pd.DataFrame:
 
 def compare_versions(students, original: Assignment, revised: Assignment):
     """Revise-and-retest: the same class, before and after the teacher's changes.
-    Returns (class-level table, per-student changes sorted by biggest improvement)."""
+    Returns (class-level table, per-student changes sorted by biggest move toward 80%)."""
     before = predict_class(students, original).set_index("student_id")
     after = predict_class(students, revised).set_index("student_id")
     summary = compare_assignments(students, [original, revised])
     per = pd.DataFrame({
-        "gain_before": before["expected_gain"],
-        "gain_after": after["expected_gain"],
+        "name": before["name"],
         "pct_correct_before": before["pct_correct"],
         "pct_correct_after": after["pct_correct"],
+        "gain_before": before["expected_gain"],
+        "gain_after": after["expected_gain"],
     })
-    per["change"] = (per["gain_after"] - per["gain_before"]).round(2)
+    per["change"] = (per["gain_after"] - per["gain_before"]).round(1)
     per["why_after"] = after["why"]
     return summary, per.sort_values("change", ascending=False).reset_index()
 
@@ -288,9 +304,8 @@ def equity_report(df: pd.DataFrame, column: str) -> pd.DataFrame:
     return (df.groupby(column)
               .agg(n=("student_id", "count"),
                    pct_correct=("pct_correct", "mean"),
-                   mean_gain=("expected_gain", "mean"),
-                   completion=("completion_prob", "mean"))
-              .round(2).sort_values("mean_gain"))
+                   points_from_target=("expected_gain", "mean"))
+              .round(2).sort_values("pct_correct"))
 
 
 def load_approved(folder="assignments_approved") -> list[Assignment]:

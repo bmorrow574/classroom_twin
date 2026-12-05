@@ -14,5 +14,6 @@
     "5": "Open-ended project, algorithm analysis, or justification of efficiency/correctness."
   },
   "vocab_examples": "variable, loop, function, parameter, array, boolean, algorithm, iteration",
-  "notes": "score_from is an ASSUMPTION: synthetic students have no CS score."
+  "notes": "score_from is an ASSUMPTION: synthetic students have no CS score.",
+  "math_notation": true
 }

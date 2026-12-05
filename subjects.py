@@ -17,6 +17,8 @@ Each pack says:
                      general layer only (difficulty, steps, reading load, technical
                      vocabulary, math demand, supports).
   math_is_the_subject  true for math: the task's math load is its difficulty.
+  math_notation      false for subjects written in plain text (no $...$ math in rewrites)
+  languages          world language only: the languages a teacher can pick
   difficulty_rubric  what difficulty 1-5 means in this subject (the AI uses this)
   vocab_examples     examples of technical vocabulary (helps the AI rate it)
 """
@@ -48,6 +50,8 @@ def _load() -> dict[str, dict]:
         d.setdefault("skill_layer", False)
         d.setdefault("math_is_the_subject", False)
         d.setdefault("vocab_examples", "")
+        d.setdefault("math_notation", True)          # false: plain text, no $...$ math (history, English, languages)
+        d.setdefault("languages", [])
         packs[d["key"]] = d
     if "math" not in packs:
         raise ValueError("subject_packs/math.json is missing.")
@@ -68,6 +72,24 @@ def pack(subject: str) -> dict:
 
 def label(subject: str) -> str:
     return pack(subject)["label"]
+
+
+THETA_FROM = {"math": lambda s: s.theta_math, "reading": lambda s: s.theta_reading,
+              "writing": lambda s: s.theta_reading,
+              "science": lambda s: (s.theta_math + s.theta_reading) / 2}
+# Only math and reading levels are generated (NAEP gives the group gaps for those two).
+# Science counts as the average of math and reading; writing counts as reading. [SETTING]
+
+
+def subject_theta(student, subject: str) -> float:
+    """The student's level for this subject in SD units, using the pack's score_from weights."""
+    sf = pack(subject)["score_from"]
+    return sum(THETA_FROM[k](student) * w for k, w in sf.items())
+
+
+def subject_percentile(student, subject: str) -> int:
+    from students import percentile
+    return percentile(subject_theta(student, subject))
 
 
 def subject_score(scores, subject: str) -> float:

@@ -33,7 +33,10 @@ import io
 import json
 from pathlib import Path
 
+import re
+
 import math_check as mc
+import mathtext as mt
 import reader
 import subjects
 
@@ -51,21 +54,92 @@ class RewriteError(RuntimeError):
 # 1. Rewrite
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Graph grids in the original
+# ---------------------------------------------------------------------------
+
+def detect_grids(text: str) -> dict:
+    """How many coordinate grids the original shows, and their range.
+    Finds the axis labels a PDF's text keeps (x y -6 -6 -4 -4 ... 6 6 0) and the [GRID ...] marks
+    the AI writes when it transcribes a picture."""
+    found = []
+    for m in re.finditer(r"\[GRID\s+x\s+(-?\d+)\s+to\s+(-?\d+),\s*y\s+(-?\d+)\s+to\s+(-?\d+)\]", text):
+        found.append(tuple(int(v) for v in m.groups()))
+    for m in re.finditer(r"(?m)^\s*x\s*\n\s*y\s*\n((?:\s*[-−]?\d+\s*\n){6,})", text):
+        nums = [int(v.replace("−", "-")) for v in re.findall(r"[-−]?\d+", m.group(1))]
+        found.append((min(nums), max(nums), min(nums), max(nums)))
+    if not found:
+        return {"count": 0}
+    x0, x1, y0, y1 = found[0]
+    return {"count": len(found), "xmin": x0, "xmax": x1, "ymin": y0, "ymax": y1}
+
+
+def _clean_grid(g, default: dict) -> dict | None:
+    if not g:
+        return None
+    try:
+        out = {k: int(g.get(k, default.get(k, d))) for k, d in
+               (("xmin", -6), ("xmax", 6), ("ymin", -6), ("ymax", 6))}
+    except (TypeError, ValueError, AttributeError):
+        out = {"xmin": -6, "xmax": 6, "ymin": -6, "ymax": 6}
+    for lo, hi in (("xmin", "xmax"), ("ymin", "ymax")):
+        out[lo], out[hi] = max(-20, min(out[lo], 19)), min(20, max(out[hi], out[lo] + 1))
+    return out
+
+
+GRAPH_WORDS = re.compile(r"\b(graph|plot|sketch|draw)\b", re.I)
+
+
+def fix_latex_escapes(raw: str) -> str:
+    """The AI should write \\frac in JSON, but sometimes writes \frac, which JSON reads as a form feed
+    plus 'rac'. Double a single backslash in front of any LaTeX command we know."""
+    known = set(mt.SYMBOLS) | mt.TEXT_CMDS | mt.FRAC_CMDS | {"sqrt", "textit", "emph"}
+    raw = re.sub(r"(?<!\\)\\([A-Za-z]+)",
+                 lambda m: ("\\\\" if m.group(1) in known else "\\") + m.group(1), raw)
+    # a backslash JSON can't read (\' \` \^ \~ ...) would break the whole reply: double it
+    return re.sub(r'(?<!\\)((?:\\\\)*)\\(?=[^"\\/bfnrtu])', lambda m: m.group(1) + "\\\\", raw)
+
+
 def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], answer_key: str | None = None,
-                         teacher_notes: list[str] | None = None, version_note: str = "") -> str:
+                         teacher_notes: list[str] | None = None, version_note: str = "", grade: int = 9,
+                         language: str = "") -> str:
     pk = subjects.pack(subject)
+    if pk.get("math_notation", True):
+        format_part = (
+            "MATH FORMATTING\n"
+            "- Write every math expression in problems, hints, directions, the worked example and the word bank in LaTeX\n"
+            "  between dollar signs: $y = -\\frac{1}{2}x + 4$, $m = \\frac{y_2 - y_1}{x_2 - x_1}$, $x^2$, $\\sqrt{x}$,\n"
+            "  $(-4, -1)$. Science: $\\mathrm{H_2O}$, $9.8\\ \\mathrm{m/s^2}$. Write money as \\$8 (not math).\n"
+            "- \"answer\" and \"check\" stay in PLAIN text with no dollar signs or backslashes "
+            "(like -1/2, y = 2x - 6, (5, 0) and (0, 2)).\n"
+            "- In the JSON, write every backslash twice, as JSON requires.")
+    else:
+        format_part = (
+            "TEXT FORMATTING\n"
+            "- Write plain text. Use real accented letters (é, ñ, ü, ç) and real quotation marks (“ ”).\n"
+            "  Never write LaTeX or codes such as \\'{e}, \\textit{...} or \\u201c. No dollar signs except for money.\n"
+            "- For multiple-choice problems, \"answer\" is ONLY the letter (A, B, C...).\n"
+            "- Don't use backslashes anywhere in the JSON.")
+    lang_rule = (f"\n- This is a {language} class. Keep {language} text in {language}, spelled correctly with every "
+                 f"accent. Keep directions in the same language the original uses." if language else "")
     kinds = ", ".join(mc.CHECK_KINDS)
     change_list = "\n".join(f"- {c}" for c in changes) or "- (no changes: keep the assignment as it is)"
     key_part = (f"\nTEACHER'S ANSWER KEY FOR THE ORIGINAL (trust it; for every problem you keep, copy its answer "
                 f"into \"original_key_answer\"):\n<<<\n{answer_key}\n>>>\n" if answer_key else "")
     notes_part = ("\nTHIS TEACHER'S PREFERENCES (from their past choices; follow them unless they conflict with "
                   "the changes):\n" + "\n".join(f"- {n}" for n in teacher_notes[-8:]) + "\n") if teacher_notes else ""
+    grids = detect_grids(original_text)
+    grid_part = (f"\nGRAPH GRIDS: the original gives students {grids['count']} coordinate grid(s) "
+                 f"(x from {grids['xmin']} to {grids['xmax']}, y from {grids['ymin']} to {grids['ymax']}). Every problem "
+                 f"that asks students to graph or plot must have \"grid\" with the same range, so the revision has at "
+                 f"least as many grids. Never draw or describe the answer on a grid.\n"
+                 if grids["count"] else "")
     version_part = (f"\nVERSION: {version_note}\nAll versions of this assignment must LOOK ALIKE: same title, "
                     f"same sections, same number of problems where possible, no labels like 'easy' or "
                     f"'support'.\n" if version_note else "")
     return f"""You are helping a {pk['label']} teacher revise a student assignment.
 Make ONLY the changes listed below. Keep the same topic, the same learning goal, and the same skills.
-Keep problems that the changes don't affect. Write for the same grade level.
+Keep problems that the changes don't affect. Write for Grade {grade} students.
 
 CHANGES THE TEACHER CHOSE
 {change_list}
@@ -79,7 +153,14 @@ How to carry out common changes:
 - Easier/harder: change the numbers or the number of steps, not the topic.
 - Simplify wording / define terms: shorter sentences; add a word bank of the technical terms.
 - Lower the math load: give the formula or a worked calculation so the math is not the obstacle.
-{version_part}{notes_part}{key_part}
+- Hints must NEVER contain the answer, or a result that gives it away (for example, don't give the intercepts
+  in a hint for a problem that asks for the intercepts). A hint names the next step; it doesn't do it.
+
+{format_part}
+
+SPELLING AND LANGUAGE
+- Check spelling, grammar and punctuation carefully. Keep names, places and accented letters exactly right.{lang_rule}
+{grid_part}{version_part}{notes_part}{key_part}
 FOR EVERY PROBLEM give "answer" (the correct final answer, short) and a "check" the program can verify with algebra.
 Check kinds: {kinds}.
   solve:        {{"kind": "solve", "equations": ["3(x - 2) = 2x + 4"]}}   (answer like "x = 10")
@@ -99,7 +180,8 @@ Reply with JSON only:
  "worked_example": {{"problem": "...", "steps": ["...", "..."], "answer": "..."}} or null,
  "sections": [{{"heading": "...", "directions": "...",
                "problems": [{{"id": "1", "text": "...", "hint": "", "answer": "...",
-                             "original_key_answer": "", "check": {{"kind": "..."}}}}]}}],
+                             "original_key_answer": "", "check": {{"kind": "..."}},
+                             "grid": null or {{"xmin": -6, "xmax": 6, "ymin": -6, "ymax": 6}}}}]}}],
  "change_notes": ["one line per change: what you did"]}}
 
 ORIGINAL ASSIGNMENT
@@ -108,32 +190,75 @@ ORIGINAL ASSIGNMENT
 >>>"""
 
 
+def _clean_fields(rw: dict) -> None:
+    """Turn codes like R\\'{e}gime or \\u201c into real characters in every text field."""
+    for k in ("title", "instructions"):
+        if isinstance(rw.get(k), str):
+            rw[k] = mt.clean_text(rw[k])
+    rw["change_notes"] = [mt.clean_text(str(x)) for x in rw.get("change_notes", []) or []]
+    for w in rw.get("word_bank", []) or []:
+        for k in ("term", "meaning"):
+            w[k] = mt.clean_text(str(w.get(k, "")))
+    we = rw.get("worked_example")
+    if isinstance(we, dict):
+        we["problem"] = mt.clean_text(str(we.get("problem", "")))
+        we["steps"] = [mt.clean_text(str(x)) for x in we.get("steps", [])]
+        we["answer"] = mt.clean_text(str(we.get("answer", "")))
+    for sec in rw.get("sections", []):
+        for k in ("heading", "directions"):
+            sec[k] = mt.clean_text(str(sec.get(k, "") or ""))
+        for p in sec.get("problems", []):
+            for k in ("text", "hint"):
+                p[k] = mt.clean_text(str(p.get(k, "") or ""))
+
+
 def _problems(rw: dict) -> list[dict]:
     return [p for sec in rw.get("sections", []) for p in sec.get("problems", [])]
 
 
 def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer_key: str | None = None,
-            teacher_notes: list[str] | None = None, version_note: str = "") -> dict:
-    prompt = build_rewrite_prompt(original_text, subject, changes, answer_key, teacher_notes, version_note)
+            teacher_notes: list[str] | None = None, version_note: str = "", grade: int = 9,
+            language: str = "") -> dict:
+    prompt = build_rewrite_prompt(original_text, subject, changes, answer_key, teacher_notes, version_note, grade,
+                                  language)
     for attempt in range(2):
-        rw = reader.parse_json(ask_ai([{"type": "text", "text": prompt}]))
+        rw = reader.parse_json(fix_latex_escapes(ask_ai([{"type": "text", "text": prompt}])))
         if _problems(rw):
             break
     else:
         raise RewriteError("The AI did not return a usable rewritten assignment. Please try again.")
-    # give every problem a unique id, in order
+    # keep the AI's problem numbers (usually the original's) if they are unique; otherwise number 1, 2, 3...
+    ids = [str(p.get("id", "")).strip().rstrip(".") for p in _problems(rw)]
+    keep_ids = all(ids) and len(set(ids)) == len(ids)
     n = 0
     for sec in rw["sections"]:
         sec.setdefault("heading", "")
         sec.setdefault("directions", "")
         for p in sec["problems"]:
             n += 1
-            p["id"] = str(n)
+            p["id"] = ids[n - 1] if keep_ids else str(n)
             p.setdefault("hint", "")
             p["answer"] = str(p.get("answer", "") or "")
             p["original_key_answer"] = str(p.get("original_key_answer", "") or "")
             if not isinstance(p.get("check"), dict):
                 p["check"] = {"kind": "none"}
+            p["answer"] = p["answer"].replace("$", "").replace("\\", "")
+    # graph grids: the revision keeps at least as many as the original
+    grids = detect_grids(original_text)
+    default = {k: grids[k] for k in ("xmin", "xmax", "ymin", "ymax")} if grids["count"] else {}
+    for sec in rw["sections"]:
+        for p in sec["problems"]:
+            p["grid"] = _clean_grid(p.get("grid"), default)
+    have = sum(p["grid"] is not None for p in _problems(rw))
+    if grids["count"] and have < grids["count"]:
+        for sec in rw["sections"]:                       # add grids to graphing problems the AI missed
+            asks_graph = GRAPH_WORDS.search(sec.get("heading", "") + " " + sec.get("directions", ""))
+            for p in sec["problems"]:
+                if p["grid"] is None and (asks_graph or GRAPH_WORDS.search(p["text"])):
+                    p["grid"] = _clean_grid(default, default)
+                    have += 1
+    rw["grids_original"], rw["grids_revised"] = grids["count"], have
+    _clean_fields(rw)
     rw.setdefault("title", "Revised assignment")
     rw.setdefault("instructions", "")
     rw.setdefault("word_bank", [])
@@ -142,6 +267,7 @@ def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer
     rw["subject"] = subjects.canonical(subject)
     rw["version_note"] = version_note
     rw["used_teacher_key"] = bool(answer_key)
+    rw["grade"] = grade
     return rw
 
 
@@ -157,11 +283,12 @@ def build_solve_prompt(rw: dict) -> str:
         if sec.get("directions"):
             lines.append(f"[{sec.get('heading', '')}] {sec['directions']}")
         for p in sec["problems"]:
-            lines.append(f"Problem {p['id']}: {p['text']}")
+            lines.append(f"Problem {p['id']}: {mt.to_plain(p['text'])}")
     body = "\n".join(lines)
     return f"""Solve every problem below on your own. Work carefully; do not assume any answer is given.
 Give only the final answer for each problem, short (for example "x = 10", "3/2", "y = 2x - 6",
-"(5, 0) and (0, 2)", "undefined"). For problems that ask for an explanation or a graph, give a one-sentence answer.
+"(5, 0) and (0, 2)", "undefined"). For multiple-choice problems give ONLY the letter (for example "B").
+For problems that ask for an explanation or a graph, give a one-sentence answer.
 
 Reply with JSON only: {{"answers": [{{"id": "1", "answer": "..."}}]}}
 
@@ -189,6 +316,62 @@ def solve_three_times(rw: dict, ask_ai, n: int = N_SOLVES) -> list[dict]:
 # 3-4. Checks and flags
 # ---------------------------------------------------------------------------
 
+def hint_gives_answer(hint: str, answer: str) -> bool:
+    """True if the hint already contains the answer (e.g. the intercepts the problem asks for)."""
+    h, a = mt.to_plain(hint or ""), (answer or "").strip()
+    if not h.strip() or not a:
+        return False
+    pts = mc.points(a)
+    if pts:
+        hint_pts = {str(x) for x in mc.points(h)}
+        return all(str(x) in hint_pts for x in pts)
+    kind, val = mc._kind_of_answer(a)
+    if kind == "undefined":
+        return "undefined" in h.lower()
+    if kind == "equation":
+        for seg in re.findall(r"[a-zA-Z]\s*=\s*[^,;:]+?(?=$|[,;:]|\s(?:and|then|to)\b|\.\s)", h):
+            try:
+                if mc.lines_equal(mc.equation(seg), val):
+                    return True
+            except mc.MathParseError:
+                continue
+        return False
+    if kind in ("expr", "assign"):
+        target = next(iter(val.values())) if kind == "assign" and len(val) == 1 else val
+        if kind == "assign" and len(val) != 1:
+            return False
+        try:
+            if target.free_symbols or target in (0, 1, -1):
+                return False                              # too common in hints to judge
+        except AttributeError:
+            return False
+        for num in re.findall(r"=\s*(-?\d+(?:\.\d+)?(?:\s*/\s*\d+)?)", h):
+            try:
+                if mc._is_zero(mc.expr(num) - target):
+                    return True
+            except mc.MathParseError:
+                continue
+    return False
+
+
+_LETTER = re.compile(r"^\s*\(?([A-Ha-h])\)?\s*[.):]?\s*$")
+
+
+def mc_letter(answer: str, problem_text: str) -> str | None:
+    """'B', '(b)', 'B. the US Declaration' or the text of choice B → 'B'. None if it can't tell."""
+    a = (answer or "").strip()
+    m = _LETTER.match(a) or re.match(r"^\s*\(?([A-Ha-h])[.)]\s+\S", a)
+    if m:
+        return m.group(1).upper()
+    norm = lambda t: re.sub(r"[^a-z0-9]+", " ", mt.to_plain(t).lower()).strip()
+    na = norm(a)
+    if not na:
+        return None
+    opts = re.findall(r"(?:^|\s)\(?([A-H])[.)]\s+(.+?)(?=\s+\(?[A-H][.)]\s|$)", mt.to_plain(problem_text), re.S)
+    hits = [L for L, t in opts if norm(t) and (norm(t) == na or norm(t) in na or na in norm(t))]
+    return hits[0] if len(hits) == 1 else None
+
+
 def check_all(rw: dict, solves: list[dict]) -> list[dict]:
     """One row per problem: id, text, answer, solves, program check, status, reasons.
     status: 'ok' (all checks agree), 'flag' (a disagreement or failed check),
@@ -197,12 +380,21 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
     for p in _problems(rw):
         pid, key = p["id"], p["answer"]
         reasons = []
-        prog, prog_detail = mc.verify(p.get("check"), key, p["text"])
+        prog, prog_detail = mc.verify(p.get("check"), key, mt.to_plain(p["text"]))
         if prog == "fail":
             reasons.append("Program check failed: " + prog_detail)
         sol = [s.get(pid, "") for s in solves]
-        agreements = [mc.same_answer(key, a) for a in sol]
-        missing = sum(not a.strip() for a in sol)
+        drawn = bool(p.get("grid")) and (p.get("check") or {}).get("kind", "none") == "none"
+        # a graph is drawn, not written: written answers can't be compared, so the teacher checks it
+        key_letter = _LETTER.match(key)
+        if drawn:
+            agreements = [None] * len(sol)
+        elif key_letter:                                  # multiple choice: compare the letters
+            letters = [mc_letter(a, p["text"]) for a in sol]
+            agreements = [None if L is None else L == key_letter.group(1).upper() for L in letters]
+        else:
+            agreements = [mc.same_answer(key, a) for a in sol]
+        missing = 0 if drawn else sum(not a.strip() for a in sol)
         disagree = sum(x is False for x in agreements)
         open_ended = all(x is None for x in agreements) and prog == "n/a"
         if not key.strip():
@@ -211,20 +403,52 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
             reasons.append(f"{missing} of {len(sol)} AI solutions gave no answer")
         if disagree:
             reasons.append(f"{disagree} of {len(sol)} independent AI solutions disagree with the key")
-        if p.get("original_key_answer") and mc.same_answer(key, p["original_key_answer"]) is False:
+        if p.get("original_key_answer") and (
+                (key_letter and mc_letter(p["original_key_answer"], p["text"]) not in (None, key_letter.group(1).upper()))
+                or (not key_letter and mc.same_answer(key, p["original_key_answer"]) is False)):
             reasons.append(f"Differs from YOUR answer key ({p['original_key_answer']})")
+        if hint_gives_answer(p.get("hint", ""), key):
+            reasons.append("The hint gives away the answer")
         status = "flag" if reasons else ("teacher" if open_ended else "ok")
         if status == "teacher":
-            reasons.append("Open-ended: the program cannot check this; please read it")
-        rows.append(dict(id=pid, text=p["text"], answer=key, solves=sol, program=prog,
+            reasons.append("Graph: students draw the answer; please check the problem and the key" if drawn
+                           else "Open-ended: the program cannot check this; please read it")
+        rows.append(dict(id=pid, text=mt.to_plain(p["text"]), answer=key, solves=sol, program=prog,
                          program_detail=prog_detail, status=status, reasons=reasons))
     return rows
 
 
+# Spanish is left out on purpose: the free Spanish dictionary is missing ordinary plurals and verb forms
+# (libros, escribe, hablamos), so it would flag correct Spanish all the time.
+SPELL_LANG = {"French": "fr", "German": "de", "Italian": "it", "Portuguese": "pt"}
+
+
+def spelling_issues(rw: dict, original_text: str, language: str = "") -> tuple[list[str], str]:
+    """Words in the revision that no dictionary knows and that weren't in the original.
+    Returns (words, note). Capitalized words (names, places) are skipped."""
+    if language and language not in SPELL_LANG:
+        return [], f"Spell check isn't available for {language}; please proofread."
+    try:
+        from spellchecker import SpellChecker
+    except ImportError:
+        return [], "Spell check needs pyspellchecker (pip install -r requirements.txt)."
+    checkers = [SpellChecker()] + ([SpellChecker(language=SPELL_LANG[language])] if language else [])
+    seen = {w.lower() for w in re.findall(r"[^\W\d_]+", original_text)}
+    text = " ".join([rw.get("title", ""), rw.get("instructions", "")] + rw.get("change_notes", []) +
+                    [f"{w.get('term', '')} {w.get('meaning', '')}" for w in rw.get("word_bank", [])] +
+                    [f"{sec.get('heading', '')} {sec.get('directions', '')} {p.get('text', '')} {p.get('hint', '')}"
+                     for sec in rw.get("sections", []) for p in sec.get("problems", [])])
+    words = re.findall(r"(?<![\w$\\])([a-zà-ÿ][^\W\d_]{2,})(?![\w])", " ".join(v for k, v in mt.split_math(text)
+                                                                          if k == "text"))
+    bad = sorted({w for w in words if w not in seen and all(c.unknown([w]) for c in checkers)})
+    return bad[:25], ""
+
+
 def check_rewrite(original_text, subject, changes, ask_ai, answer_key=None, teacher_notes=None,
-                  version_note="") -> dict:
+                  version_note="", grade: int = 9, language: str = "") -> dict:
     """Everything in one call: rewrite, solve three times, check. Returns dict(rewrite, checks, counts)."""
-    rw = rewrite(original_text, subject, changes, ask_ai, answer_key, teacher_notes, version_note)
+    rw = rewrite(original_text, subject, changes, ask_ai, answer_key, teacher_notes, version_note, grade, language)
+    rw["spelling"], rw["spelling_note"] = spelling_issues(rw, original_text, language)
     solves = solve_three_times(rw, ask_ai)
     checks = check_all(rw, solves)
     counts = {k: sum(c["status"] == k for c in checks) for k in ("ok", "flag", "teacher")}
@@ -235,22 +459,84 @@ def check_rewrite(original_text, subject, changes, ask_ai, answer_key=None, teac
 # 5. Word file and log
 # ---------------------------------------------------------------------------
 
+_GRID_CACHE: dict = {}
+
+
+def grid_png(g: dict) -> bytes:
+    """A blank coordinate grid like the original worksheet's (light squares, axes, labels every 2)."""
+    key = tuple(sorted(g.items()))
+    if key in _GRID_CACHE:
+        return _GRID_CACHE[key]
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    x0, x1, y0, y1 = g["xmin"], g["xmax"], g["ymin"], g["ymax"]
+    fig, ax = plt.subplots(figsize=(2.3, 2.3 * (y1 - y0) / max(1, x1 - x0)), dpi=200)
+    for x in range(x0, x1 + 1):
+        ax.axvline(x, color="#C8C8C8", lw=0.5, zorder=0)
+    for y in range(y0, y1 + 1):
+        ax.axhline(y, color="#C8C8C8", lw=0.5, zorder=0)
+    ax.spines["left"].set_position(("data", 0) if x0 <= 0 <= x1 else ("data", x0))
+    ax.spines["bottom"].set_position(("data", 0) if y0 <= 0 <= y1 else ("data", y0))
+    step = 1 if x1 - x0 <= 8 else 2 if x1 - x0 <= 16 else 5
+    ax.set_xticks([v for v in range(x0, x1 + 1) if v % step == 0 and v != 0])
+    ax.set_yticks([v for v in range(y0, y1 + 1) if v % step == 0 and v != 0])
+    ax.tick_params(labelsize=5, length=0, pad=1)
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.set_aspect("equal")
+    for name in ("top", "right"):
+        ax.spines[name].set_visible(False)
+    for name in ("left", "bottom"):
+        ax.spines[name].set_linewidth(0.9)
+        ax.spines[name].set_zorder(3)
+    ax.text(x1, 0, " x", fontsize=6, va="center", ha="left", style="italic")
+    ax.text(0, y1, "y", fontsize=6, va="bottom", ha="center", style="italic")
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight", pad_inches=0.04)
+    plt.close(fig)
+    _GRID_CACHE[key] = buf.getvalue()
+    return _GRID_CACHE[key]
+
+
 def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
     from docx import Document
     from docx.enum.text import WD_BREAK
     from docx.shared import Inches, Pt, RGBColor
 
     doc = Document()
+    sec0 = doc.sections[0]
+    sec0.page_width, sec0.page_height = Inches(8.5), Inches(11)
+    for side in ("left_margin", "right_margin", "top_margin", "bottom_margin"):
+        setattr(sec0, side, Inches(0.8))
     st = doc.styles["Normal"]
     st.font.name = "Calibri"
     st.font.size = Pt(12)
+    st.paragraph_format.space_after = Pt(4)
+
+    def rich(par, text, **kw):
+        return mt.add_rich_text(par, text, **kw)
+
+    def problem_block(container, p, with_space=True):
+        para = container.add_paragraph()
+        para.add_run(f"{p['id']}.  ").bold = True
+        rich(para, p["text"])
+        if p.get("hint"):
+            rich(container.add_paragraph(), "Hint: " + p["hint"], size=Pt(10.5), italic=True)
+        if p.get("grid"):
+            container.add_paragraph().add_run().add_picture(io.BytesIO(grid_png(p["grid"])), width=Inches(2.3))
+        elif with_space:
+            container.add_paragraph()
+
+    def short(p):
+        return not p.get("hint") and not p.get("grid") and len(mt.to_plain(p["text"])) <= 45
 
     doc.add_heading(rw["title"], level=1)
     doc.add_paragraph("Name ______________________________    Date ______________")
     if version_label:
-        doc.sections[0].footer.paragraphs[0].text = f"Form {version_label}"
+        sec0.footer.paragraphs[0].text = f"Form {version_label}"
     if rw.get("instructions"):
-        doc.add_paragraph(rw["instructions"])
+        rich(doc.add_paragraph(), rw["instructions"])
     if rw.get("word_bank"):
         doc.add_heading("Word bank", level=3)
         t = doc.add_table(rows=1, cols=2)
@@ -258,29 +544,42 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
         t.rows[0].cells[0].text, t.rows[0].cells[1].text = "Term", "Meaning"
         for w in rw["word_bank"]:
             r = t.add_row().cells
-            r[0].text, r[1].text = str(w.get("term", "")), str(w.get("meaning", ""))
+            rich(r[0].paragraphs[0], str(w.get("term", "")))
+            rich(r[1].paragraphs[0], str(w.get("meaning", "")))
     we = rw.get("worked_example")
     if we:
         doc.add_heading("Worked example", level=3)
-        doc.add_paragraph(str(we.get("problem", "")))
-        for i, step in enumerate(we.get("steps", []), 1):
-            doc.add_paragraph(str(step), style="List Number")
-        doc.add_paragraph(f"Answer: {we.get('answer', '')}")
+        rich(doc.add_paragraph(), str(we.get("problem", "")))
+        for step in we.get("steps", []):
+            rich(doc.add_paragraph(style="List Number"), str(step))
+        rich(doc.add_paragraph(), f"Answer: {we.get('answer', '')}")
     for sec in rw["sections"]:
         if sec.get("heading"):
             doc.add_heading(sec["heading"], level=2)
         if sec.get("directions"):
-            doc.add_paragraph(sec["directions"]).runs[0].italic = True
-        for p in sec["problems"]:
-            para = doc.add_paragraph()
-            para.add_run(f"{p['id']}.  ").bold = True
-            para.add_run(p["text"])
-            if p.get("hint"):
-                h = doc.add_paragraph()
-                r = h.add_run(f"Hint: {p['hint']}")
-                r.italic = True
-                r.font.size = Pt(10.5)
-            doc.add_paragraph("\n")
+            rich(doc.add_paragraph(), sec["directions"], italic=True)
+        probs = sec["problems"]
+        if any(p.get("grid") for p in probs) or all(short(p) for p in probs):
+            # two problems per row, like the original worksheet
+            table = doc.add_table(rows=(len(probs) + 1) // 2, cols=2)
+            for i, p in enumerate(probs):
+                cell = table.cell(i // 2, i % 2)
+                cell.width = Inches(3.45)
+                cell.paragraphs[0].text = ""
+                first = cell.paragraphs[0]
+                first.add_run(f"{p['id']}.  ").bold = True
+                rich(first, p["text"])
+                if p.get("hint"):
+                    rich(cell.add_paragraph(), "Hint: " + p["hint"], size=Pt(10.5), italic=True)
+                if p.get("grid"):
+                    cell.add_paragraph().add_run().add_picture(io.BytesIO(grid_png(p["grid"])), width=Inches(2.3))
+                else:
+                    cell.add_paragraph()
+                    cell.add_paragraph()
+            doc.add_paragraph()
+        else:
+            for p in probs:
+                problem_block(doc, p)
 
     # teacher copy
     doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
@@ -293,7 +592,8 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
                     "teacher": "Open-ended: teacher checks"}
     for c in checks:
         r = t.add_row().cells
-        r[0].text, r[1].text = c["id"], c["answer"]
+        r[0].text = c["id"]
+        rich(r[1].paragraphs[0], mt.answer_latex(c["answer"]))
         r[2].text = status_words[c["status"]] + ("" if c["program"] == "n/a" or c["status"] != "ok"
                                                  else f" ({c['program_detail']})")
         if c["status"] == "flag":
@@ -301,11 +601,16 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
             for run in r[2].paragraphs[0].runs:
                 run.font.color.rgb = RGBColor(0xB4, 0x23, 0x18)
     for row in t.rows:
-        for cell, wdt in zip(row.cells, (Inches(0.45), Inches(2.6), Inches(3.45))):
+        for cell, wdt in zip(row.cells, (Inches(0.45), Inches(2.6), Inches(3.85))):
             cell.width = wdt
     doc.add_heading("What changed", level=2)
     for n in rw.get("change_notes", []) or rw.get("changes", []):
-        doc.add_paragraph(str(n), style="List Bullet")
+        rich(doc.add_paragraph(style="List Bullet"), str(n))
+    if rw.get("spelling"):
+        doc.add_paragraph("Possible spelling errors to check: " + ", ".join(rw["spelling"]))
+    if rw.get("grids_original"):
+        doc.add_paragraph(f"Graph grids: {rw['grids_original']} in the original, {rw.get('grids_revised', 0)} in "
+                          f"this version.")
     doc.add_paragraph(
         "Every problem was solved three times by AI without the key and, where possible, checked with "
         "algebra by the program. This reduces errors but cannot guarantee there are none. "
@@ -341,7 +646,9 @@ def to_text(rw: dict) -> str:
     for sec in rw["sections"]:
         out += [sec.get("heading", ""), sec.get("directions", "")]
         for p in sec["problems"]:
-            out.append(f"{p['id']}. {p['text']}" + (f"  (Hint: {p['hint']})" if p.get("hint") else ""))
+            out.append(f"{p['id']}. {p['text']}" + (f"  (Hint: {p['hint']})" if p.get("hint") else "")
+                       + (f"  [grid x {p['grid']['xmin']} to {p['grid']['xmax']}, y {p['grid']['ymin']} to "
+                          f"{p['grid']['ymax']}]" if p.get("grid") else ""))
     return "\n".join(x for x in out if x)
 
 

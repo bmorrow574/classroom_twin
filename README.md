@@ -1,4 +1,4 @@
-# MIRROR — Classroom Digital Twin, version 3 (Presidential AI Challenge)
+# MIRROR — Classroom Digital Twin, version 4.0 (Presidential AI Challenge)
 
 A digital twin of a Grade 9 classroom. A teacher gives it a blank assignment; it predicts, for each synthetic
 student and for the whole class, the percent they will get right, the chance they finish, and how much they might
@@ -19,7 +19,7 @@ streamlit run app.py
 (VS Code activates `.venv` automatically; the prompt shows `(.venv)`.) Your browser opens the app. To stop it,
 click in the terminal and press **Control + C**.
 
-- **Sidebar:** the subject you teach (Algebra 1, engineering, computer science, science, history, English), the kind
+- **Sidebar:** the grade (6–12), the subject you teach (Algebra 1, engineering, computer science, science, history, English), the kind
   of class (typical, high-need, advanced), the number of students, and a class number for a different random class.
   Paste your Gemini (or Anthropic) API key once; it is saved on your computer only.
 - **1 · Assignment:** upload a blank PDF, screenshot, or text file (and, if you like, your answer key) and click
@@ -101,6 +101,20 @@ choose **Open Preview** (or use tab 7 in the app).
 | `validation/naep_items.csv` | NAEP questions (filled by `naep_rate.py` / tab 7) |
 | `validation/assistments_experiments.csv` | ASSISTments experiments you code (see "Learning-gain test") |
 
+## What changed in version 4.0
+
+- **Cite, fit, or remove.** Predictions now use NAEP item statistics, NAEP 2013 group gaps, NCES/OCR group sizes and
+  published effect sizes only. Removed (no published size): math anxiety, confidence, belonging, persistence,
+  help-seeking, misconception penalty, attendance/chance of finishing, home internet, adults at home, skill-by-skill
+  knowledge, the ±40% "uncertainty". Reading load, vocabulary and math load are now flags.
+- **Setup follows the flowchart** (sidebar): teacher name (lesson bank) → public/independent → subject → grade(s),
+  math course and Common Core domain → assignment type, time, "has this been taught?". Custom assignment types:
+  the AI drafts criteria, the teacher edits them.
+- **Teacher view**: desks colored by predicted-correct band, fictitious names marked "synthetic", ⚑ flags for
+  IEP/504/EL, desk lookup with the school's style of scores, plans, and a running general score. The profile view
+  (traits, misconceptions) is gone.
+- **New data files**: `data/kdd_fit.json` (fitted by `tools/fit_kdd.py`), `data/census1990_names.json`.
+
 ## What changed in version 3
 
 - **No approval form.** The AI fills in the settings automatically; the teacher sees one line and may fix anything.
@@ -122,24 +136,54 @@ choose **Open Preview** (or use tab 7 in the app).
   are audited on 10,000 synthetic students in the validation report, because in one class those groups are too small.
 - New look: MIRROR colors and fonts, no emoji.
 
-## How a prediction works
+## What changed in version 3.2
 
-1. **Percent correct.** For Algebra 1, the student's knowledge of the assignment's skills is compared with the
-   task's difficulty; for other subjects, the student's starting level comes from the subject pack (for example,
-   engineering = half math score, half science score — an assumption). Then: misconceptions in those skills (−),
-   math anxiety when the math load is 3+ (−), confidence in math (+, scaled by how much math the task has), heavy
-   reading or hard technical vocabulary for English learners or weak readers (−), a math-heavy non-math task for
-   students who struggle in math (−), scaffolding on a stretch task (+), worked examples for an unlearned skill (+),
-   and group work (+ if the student feels they belong, − if not).
-2. **Completion.** Attendance (or 90% for homework), minus barriers: no home internet for online homework, long
-   multi-step tasks for low-persistence students, likely to get stuck and not ask for help, IEP without scaffolding,
-   one adult at home (homework only).
-3. **Learning gain.** Largest when a student gets about **80%** right (Rosenshine, 2012). It grows with feedback,
-   with an assignment that targets a misconception the student actually has, and with persistence, and is multiplied
-   by the chance of completing. The model reruns 200 times with every weight varied ±40%, and the 10th–90th
-   percentile becomes the **range**.
+- **World language** subject (Spanish, French, Latin, German, Italian, Portuguese, Chinese, Japanese, ASL, other).
+  Reading load isn't computed for target-language text (the formula only works for English).
+- "Algebra 1" is now shown as **Math**.
+- **Word files (.docx)** can be uploaded as assignments and answer keys (text and tables; pictures aren't read).
+- History, English and world-language rewrites use **plain text** (no math codes); the "$ signs" label only shows for
+  math subjects. Codes the AI sometimes writes (R\\'{e}gime, \\u201c) are turned into real characters.
+- **Multiple-choice answers** are compared by letter, so "C" and "C. 1st Estate: Clergy" now count as the same answer.
+- **Spelling:** the AI is told to check spelling and accents, and the program lists possible misspellings (English,
+  French, German, Italian, Portuguese). Spanish and Latin get a "please proofread" note instead.
 
-**Race and gender are never used to make predictions.** They are used only to check fairness.
+## What changed in version 3.1
+
+- **Grade level** in the sidebar (6–12). The AI judges "grade-level" difficulty for that grade, reading load is
+  scored relative to it, and rewrites are written for it. The made-up students don't change with the grade.
+- **Math and science look right in the Word file.** The AI writes math in LaTeX between dollar signs; `mathtext.py`
+  turns it into real Word equations (stacked fractions, exponents, subscripts, roots, chemical formulas).
+- **Graph grids are kept.** If the original has coordinate grids, the revision gets at least as many, drawn like the
+  original (two problems per row). The app warns if a revision ever has fewer.
+- **Hints can't give away answers.** The AI is told not to, and the program flags any hint that contains the answer.
+  Hints can be edited in the "Fix flagged problems" form.
+- Problems keep their original numbers.
+
+## How a prediction works (version 4)
+
+Rule: every number that changes a prediction is **cited** (published source) or **fitted** (by us, from public
+data). Everything else was **removed** or is only a **flag**. All values and sources are in `calibration.py`;
+the team explanation is `MIRROR_v4_how_it_works.docx`.
+
+1. **The AI picks a difficulty level 1–5** from the subject's rubric and must quote the hardest typical problem.
+2. **Each level is a real NAEP difficulty.** The 70 NAEP 2022 Grade 8 algebra items were split into five equal
+   groups by difficulty (b); levels 1–5 are the medians: −0.92, −0.20, 0.43, 1.03, 1.46.
+3. **Each student has a hidden level** in math and reading (0 = national average for their grade). Group gaps are
+   from NAEP 2013 Grade 8 (lunch eligibility 27 points, English learners 41/45, IEP 40/40); group sizes from
+   NCES/OCR; math–reading correlation 0.55 (Singer & Strasser, 2017).
+4. **Chance correct** = NAEP's IRT formula: c + (1 − c)/(1 + e^(−1.7·0.90·(level − difficulty))), c = 0.16 for
+   multiple choice. The student's level moves for: graded test/quiz (+0.08 to +0.60 SD; Wise & DeMars 2005; Braun
+   et al. 2011), each fitting support (+0.06 SD, at most +0.20 SD in total; Lortie-Forgues & Inglis 2019; Kraft
+   2020), topic not yet practiced (−0.405 to −0.655 log-odds, fitted from KDD Cup 2010), independent school
+   (0 to +0.30 SD, NAEP 2013 Catholic vs. public), and grade differences in mixed classes (Bloom et al., 2008).
+5. **Likely range**: 200 reruns with each value drawn from its range; 10th–90th percentile.
+6. **Target**: about 80% correct (Rosenshine, 2012). Suggestions and versions try to bring students closer to it.
+7. **Flags only** (no number changes): heavy reading or vocabulary for English learners / students below the 25th
+   percentile in reading, math-heavy tasks, online homework.
+
+**Race and gender are never used to make predictions or names.** They are used only to check fairness.
+Fictitious names come from the U.S. Census 1990 name files, chosen at random and independent of every other trait.
 
 ## AI assignment reader
 

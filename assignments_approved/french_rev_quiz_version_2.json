@@ -1,0 +1,19 @@
+{
+  "name": "French Rev Quiz Version 2",
+  "subject": "history",
+  "skills": [],
+  "difficulty": 3,
+  "reading_load": 5,
+  "steps": 1,
+  "scaffolded": false,
+  "worked_examples": false,
+  "feedback": "none",
+  "group_work": false,
+  "homework": false,
+  "requires_internet": false,
+  "targets_misconceptions": [],
+  "item_type": "mc",
+  "vocab_load": 3,
+  "math_demand": 1,
+  "grade": 9
+}

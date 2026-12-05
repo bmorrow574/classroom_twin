@@ -14,5 +14,6 @@
     "5": "Synthesize several texts; extended literary or argumentative essay."
   },
   "vocab_examples": "metaphor, theme, rhetoric, connotation, protagonist, thesis",
-  "notes": "score_from is an ASSUMPTION."
+  "notes": "score_from is an ASSUMPTION.",
+  "math_notation": false
 }
