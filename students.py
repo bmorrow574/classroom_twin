@@ -44,9 +44,12 @@ def percentile(theta: float) -> int:
 
 @dataclass
 class TestScores:
-    """National percentiles (1-99) shown to the teacher. Computed from the hidden levels."""
+    """National percentiles (1-99) shown to the teacher. Computed from the hidden levels.
+    science and writing are shown only; they never change a prediction."""
     reading: int
     math: int
+    science: int | None = None
+    writing: int | None = None
 
     @property
     def average(self) -> float:
@@ -91,6 +94,8 @@ class Student:
     desk_number: int | None = None
     theta_math: float = 0.0           # hidden: SD units from the national average for the student's grade
     theta_reading: float = 0.0
+    theta_science: float | None = None    # display only (calibration.py section 1b)
+    theta_writing: float | None = None    # display only
     scores: TestScores | None = None
     ses: SocioeconomicInfo | None = None
     profile: LearningProfile | None = None
@@ -117,23 +122,38 @@ class Student:
             out.append("EL")
         return out
 
+    def desk_tag(self) -> str:
+        """Lines under the name on the desk (plotly text): scores, then plans and services in bold.
+        M/R/S/W = math/reading/science/writing national percentile (same numbers as the desk lookup)."""
+        sc = self.scores
+        tag = f"M{sc.math} R{sc.reading}"
+        if sc.science is not None and sc.writing is not None:
+            tag += f" S{sc.science} W{sc.writing}"
+        return tag + (f"<br><b>{' · '.join(self.flags())}</b>" if self.flags() else "")
+
     def reported_scores(self) -> dict:
         """What the teacher sees, in the way their school reports scores."""
+        extra = {}
+        if self.scores.science is not None:
+            extra["Science (national percentile; shown only)"] = self.scores.science
+        if self.scores.writing is not None:
+            extra["Writing (national percentile; shown only)"] = self.scores.writing
         if self.school_type == "independent":
             return {"Math (ERB-style national percentile)": self.scores.math,
-                    "Reading (ERB-style national percentile)": self.scores.reading}
+                    "Reading (ERB-style national percentile)": self.scores.reading, **extra}
         level = "Below Basic"
         for name, cut in cal.NAEP_MATH_LEVELS.items():
             if cal.NAEP_MATH_MEAN + cal.NAEP_MATH_SD * self.theta_math >= cut:
                 level = name
         return {"Math (state-test style, national percentile)": self.scores.math,
                 "Math achievement level (NAEP cut scores)": level,
-                "Reading (state-test style, national percentile)": self.scores.reading}
+                "Reading (state-test style, national percentile)": self.scores.reading, **extra}
 
     def to_flat_dict(self) -> dict:
         row = {"student_id": self.student_id, "name": self.display_name, "grade": self.grade,
                "age": self.age, "school_type": self.school_type, "desk_number": self.desk_number,
-               "theta_math": self.theta_math, "theta_reading": self.theta_reading, "sport": self.sport,
+               "theta_math": self.theta_math, "theta_reading": self.theta_reading,
+               "theta_science": self.theta_science, "theta_writing": self.theta_writing, "sport": self.sport,
                "synthetic": self.synthetic}
         for prefix, part in (("demo", self.demographics), ("score", self.scores),
                              ("ses", self.ses), ("profile", self.profile)):
@@ -151,12 +171,15 @@ def _weighted(rng: random.Random, pairs: list) -> str:
     return rng.choices([p[0] for p in pairs], weights=[p[1] for p in pairs])[0]
 
 
-def _centered_shifts(groups: dict[str, bool], rates: dict, subject_index: int) -> tuple[float, float]:
+def _centered_shifts(groups: dict[str, bool], rates: dict, subject_index: int,
+                     gaps: dict | None = None) -> tuple[float, float]:
     """Sum of group shifts (keeps the national average at 0) and the leftover variance.
-    A group with gap g and share p: members are g*(1-p) below average, others g*p above."""
+    A group with gap g and share p: members are g*(1-p) below average, others g*p above.
+    gaps: cal.GAPS_SD (math, reading) by default, or cal.GAPS_SD_DISPLAY (science, writing)."""
+    gaps = cal.GAPS_SD if gaps is None else gaps
     shift, explained = 0.0, 0.0
     for g, member in groups.items():
-        gap = cal.GAPS_SD[g][subject_index]
+        gap = gaps[g][subject_index]
         p = rates[g]
         if gap is None or p <= 0:
             continue
@@ -181,6 +204,15 @@ def generate_class(n_students: int = 24, seed: int | None = 42, school_type: str
     name_rng = random.Random(None if seed is None else seed + 2000)   # names independent of everything else
     r = cal.MATH_READING_R
     z = nprng.multivariate_normal([0, 0], [[1, r], [r, 1]], size=n_students)
+    # Science and writing (display only) use their own random draws, so adding them leaves
+    # every math/reading level, group and name exactly as before for the same seed.
+    sw_rng = np.random.default_rng(None if seed is None else seed + 3000)
+    e_sw = sw_rng.standard_normal((n_students, 2))
+    # science given math and reading: regression weights from the three correlations
+    r_ms, r_rs = cal.MATH_SCIENCE_R, cal.READING_SCIENCE_R
+    b_m, b_r = np.linalg.solve([[1, r], [r, 1]], [r_ms, r_rs])
+    sci_resid = math.sqrt(max(0.0, 1 - (b_m * r_ms + b_r * r_rs)))
+    r_rw = cal.READING_WRITING_R
 
     students, used = [], set()
     for i in range(n_students):
@@ -194,6 +226,12 @@ def generate_class(n_students: int = 24, seed: int | None = 42, school_type: str
         sr, vr = _centered_shifts(groups, st, 1)
         th_m = round(sm + math.sqrt(vm) * z[i, 0], 3)
         th_r = round(sr + math.sqrt(vr) * z[i, 1], 3)
+        ss, vs = _centered_shifts(groups, st, 0, cal.GAPS_SD_DISPLAY)
+        sw, vw = _centered_shifts(groups, st, 1, cal.GAPS_SD_DISPLAY)
+        z_s = b_m * z[i, 0] + b_r * z[i, 1] + sci_resid * e_sw[i, 0]
+        z_w = r_rw * z[i, 1] + math.sqrt(1 - r_rw ** 2) * e_sw[i, 1]
+        th_s = round(ss + math.sqrt(vs) * z_s, 3)
+        th_w = round(sw + math.sqrt(vw) * z_w, 3)
 
         gender = rng.choices(GENDER_CATEGORIES, weights=(0.486, 0.514))[0]   # NCES: ~51.4% male enrollment
         while True:
@@ -206,8 +244,9 @@ def generate_class(n_students: int = 24, seed: int | None = 42, school_type: str
         students.append(Student(
             student_id=f"{cal.ID_PREFIX}-{i + 1:04d}", name=f"{first} {last}", grade=grade,
             age=cal.AGE_FOR_GRADE[grade], school_type=school_type,
-            theta_math=th_m, theta_reading=th_r,
-            scores=TestScores(reading=percentile(th_r), math=percentile(th_m)),
+            theta_math=th_m, theta_reading=th_r, theta_science=th_s, theta_writing=th_w,
+            scores=TestScores(reading=percentile(th_r), math=percentile(th_m),
+                              science=percentile(th_s), writing=percentile(th_w)),
             ses=SocioeconomicInfo(free_reduced_lunch=frl, financial_aid=aid, english_language_learner=ell),
             profile=LearningProfile(has_iep=iep, has_504_plan=p504),
             demographics=Demographics(race_ethnicity=rng.choices(RACE_CATEGORIES, weights=RACE_WEIGHTS)[0],

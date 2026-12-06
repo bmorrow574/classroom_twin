@@ -84,6 +84,43 @@ GAPS_SD = {g: (m / NAEP_MATH_SD, None if r is None else r / NAEP_READING_SD)
 # How strongly math and reading go together for the same student.
 MATH_READING_R = 0.55    # Singer & Strasser (2017), School Psychology Quarterly 32(4):435-448 (meta-analysis, r = .55)
 
+# ---------------------------------------------------------------------------
+# 1b. SCIENCE AND WRITING — shown on the desk only, NEVER used in a prediction
+# ---------------------------------------------------------------------------
+# Teachers usually see science and writing scores too, so each synthetic student also
+# gets a science and a writing level (SD units, 0 = national average). Predictions for
+# science and writing assignments still use math and reading (subjects.THETA_FROM).
+# NAEP did not test science or writing in 2013, so the nearest Grade 8 years are used.
+NAEP_SCIENCE_SD = 34     # NCES Digest 2018, Table 223.10 (Grade 8 science SD, 2015)
+NAEP_WRITING_SD = 35     # NCES Digest 2013, Table 224.60 (Grade 8 writing SD, 2011)
+
+# Score gaps in NAEP points (not-in-group minus in-group), Grade 8.
+GAPS_POINTS_DISPLAY = {
+    #          science writing
+    "frl":  (27, 27),    # science 2015: 167 vs 140 (NSB Science & Engineering Indicators 2018, Appendix Table 1-3);
+                         # writing 2011: 161 vs 134 (NCES Digest 2013, Table 224.60)
+    "ell":  (47, 44),    # science 2015: 157 vs 110 (NCES Digest 2018, Table 223.10);
+                         # writing 2011: 152 vs 108 (ELL 108: Nation's Report Card, Writing 2011 Grade 8;
+                         # non-ELL 152: as reported by Education Week, Sept 2012)
+    "iep":  (34, 41),    # science 2015: 158 vs 124 (Digest 2018, Table 223.10; NAEP's "students with
+                         # disabilities" includes 504-only students, same group as the math/reading gaps);
+                         # writing 2011: students with disabilities 113 (Nation's Report Card, Writing 2011).
+                         # The not-disabled average was not published, so we derived it from the overall
+                         # average 150 and the 10% of assessed students with disabilities:
+                         # (150 - 0.102 * 113) / 0.898 = 154 -> gap 41.
+}
+GAPS_SD_DISPLAY = {g: (s / NAEP_SCIENCE_SD, w / NAEP_WRITING_SD) for g, (s, w) in GAPS_POINTS_DISPLAY.items()}
+
+# How strongly science and writing go with math and reading for the same student.
+# NAEP tests each student in only one subject, so it cannot give these; they come from other
+# large studies. They are from different tests, so treat the resulting scores as approximate.
+READING_SCIENCE_R = 0.82   # Cromley (2009), Reading Psychology 30(2):89-118 (PISA 2006, student level, r = .819)
+MATH_SCIENCE_R = 0.63      # Wang & Ma, Athens Journal of Education (TIMSS 1995, Grade 7, mean of 35 countries, r = .63)
+READING_WRITING_R = 0.44   # Kim, Wolters & Lee (2024), Review of Educational Research 94(3):311-342
+                           # (meta-analysis: reading comprehension with written composition, r = .44)
+# Writing is linked to math only through reading (no math-writing source was found);
+# science and writing are linked to each other only through math and reading.
+
 # NAEP Grade 8 math achievement-level cut scores (NAGB). Converted to SD units for display.
 NAEP_MATH_LEVELS = {"Basic": 262, "Proficient": 299, "Advanced": 333}
 

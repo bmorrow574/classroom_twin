@@ -85,12 +85,18 @@ def check_population(pop) -> str:
                 continue
             th = df[f"theta_{subj}"]
             gen = (th[~df[col]].mean() - th[df[col]].mean()) * sd
-            rows.append({"gap": f"{g} — {subj}", "NAEP 2013 (points)": target, "generated (points)": round(gen, 1)})
+            rows.append({"gap": f"{g} — {subj}", "NAEP (points)": target, "generated (points)": round(gen, 1)})
+        # science (NAEP 2015) and writing (NAEP 2011): shown on the desk only, never used in predictions
+        for i, (subj, sd) in enumerate((("science", cal.NAEP_SCIENCE_SD), ("writing", cal.NAEP_WRITING_SD))):
+            th = df[f"theta_{subj}"]
+            gen = (th[~df[col]].mean() - th[df[col]].mean()) * sd
+            rows.append({"gap": f"{g} — {subj} (shown only)", "NAEP (points)": cal.GAPS_POINTS_DISPLAY[g][i],
+                         "generated (points)": round(gen, 1)})
     gaps = pd.DataFrame(rows)
     r = round(df["theta_math"].corr(df["theta_reading"]), 2)
     return (f"## 1. Realistic synthetic students\n\n{POP_SIZE} synthetic students, public-school settings.\n\n"
             f"Group sizes (targets from NCES / OCR):\n\n{_table(rates)}\n\n"
-            f"Score gaps (targets from NAEP 2013 Grade 8):\n\n{_table(gaps)}\n\n"
+            f"Score gaps (targets from NAEP Grade 8: math and reading 2013, science 2015, writing 2011):\n\n{_table(gaps)}\n\n"
             f"Math-reading correlation: {r} (within-group value {cal.MATH_READING_R} from Singer & Strasser, 2017; "
             f"the shared group gaps add to it).\n")
 

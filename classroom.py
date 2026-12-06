@@ -116,13 +116,15 @@ class Classroom:
         with open(path, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["desk_number", "student_id", "name", "grade", "math_percentile", "reading_percentile",
+                        "science_percentile", "writing_percentile",
                         "flags"])
             for d in sorted(self.desks, key=lambda d: d.number):
                 s = d.student
                 if s is None:
-                    w.writerow([d.number, "", "", "", "", "", ""])
+                    w.writerow([d.number] + [""] * 8)
                 else:
                     w.writerow([d.number, s.student_id, s.display_name, s.grade, s.scores.math, s.scores.reading,
+                                s.scores.science, s.scores.writing,
                                 " ".join(s.flags())])
 
     def seat_from_chart(self, students: list[Student], path) -> None:
@@ -240,7 +242,6 @@ class Classroom:
             if s is None:
                 color, hover = "#bbbbbb", f"Desk {d.number}<br>(empty)"
             else:
-                flags = " · ".join(s.flags())
                 if color_by == "average":
                     t = max(0, min(1, s.scores.average / 100))
                     color = f"rgb({int(220*(1-t))},{int(80+140*t)},90)"
@@ -250,8 +251,11 @@ class Classroom:
                     color = (version_colors or {}).get(version_of[s.student_id], "#4a7ab5")
                 else:
                     color = "#4a7ab5"
-                hover = (f"<b>Desk {d.number} — {s.display_name}</b><br>Grade {s.grade}"
-                         + (f"<br>Flags: {flags}" if flags else ""))
+                hover = (f"<b>Desk {d.number} — {s.display_name}</b><br>Grade {s.grade}<br>"
+                         + "<br>".join(f"{k}: {v}" for k, v in s.reported_scores().items())
+                         + f"<br>IEP: {'yes' if s.profile.has_iep else 'no'} · 504: "
+                         f"{'yes' if s.profile.has_504_plan else 'no'} · English learner: "
+                         f"{'yes' if s.ses.english_language_learner else 'no'}")
                 if version_of and s.student_id in version_of:
                     hover += f"<br><b>Version: {version_of[s.student_id]}</b>"
                 if s.student_id in pred:
@@ -259,7 +263,7 @@ class Classroom:
                     rng = (f" (likely {p['pct_low']:.0%}-{p['pct_high']:.0%})" if "pct_low" in p else "")
                     hover += (f"<br><b>Predicted correct: {p['pct_correct']:.0%}{rng}</b>"
                               f"<br>{p['why'].replace('; ', '<br>')}")
-                hover += "<br><i>Desk lookup (below the room) shows scores and IEP/504/EL status.</i>"
+                hover += "<br><i>Desk lookup (below the room) shows the full record.</i>"
             # desktop + chair
             traces.append(self._box(d.x - DESK_W/2, d.y - DESK_D/2, DESK_H - 0.15, DESK_W, DESK_D, 0.15,
                                     color, f"Desk {d.number}", hover))
@@ -270,7 +274,7 @@ class Classroom:
         # floating ID labels above desks
         traces.append(go.Scatter3d(
             x=[d.x for d in self.desks], y=[d.y for d in self.desks], z=[DESK_H + 0.8] * len(self.desks),
-            mode="text", text=[(d.student.name.split()[0] + (" ⚑" if d.student.flags() else ""))
+            mode="text", text=[f"{d.student.name.split()[0]}<br>{d.student.desk_tag()}"
                                if d.student else f"#{d.number}" for d in self.desks],
             textfont=dict(size=10, color="#222"), hoverinfo="skip", showlegend=False,
         ))

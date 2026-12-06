@@ -615,8 +615,9 @@ a real student. The full explanation is in MIRROR_v4_how_it_works.docx.
                                 title_note=f" — {a.name}")
         fig.update_layout(height=560, title_font_size=13)
         st.plotly_chart(fig, width="stretch")
-        st.caption("Desk color = predicted % correct band. ⚑ = IEP, 504 or English learner. Hover over a desk for the "
-                   "reasons; use the desk lookup for scores.")
+        st.caption("Desk color = predicted % correct band. Under each name: national percentile in M = math, "
+                   "R = reading, S = science, W = writing (S and W are shown only and never change a prediction), "
+                   "then, in bold, IEP, 504 or EL (English learner). Hover over a desk for the reasons.")
     with right:
         st.markdown("**Students farthest from the 80% target**")
         for _, r in df.head(5).iterrows():
