@@ -32,7 +32,11 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-import calibration as cal
+import hosting
+
+hosting.use_data_dir()          # online only: work inside the storage-disk folder
+
+import calibration as cal       # noqa: E402  (after use_data_dir on purpose)
 import grouping
 import main as samples
 import mathtext as mt
@@ -49,7 +53,17 @@ from students import generate_class
 
 VERSION = "4.0"
 UPLOAD_DIR = Path("uploads")
-SEATING_CHART = Path("seating_chart.csv")
+
+
+def seating_chart_path() -> Path:
+    """On your computer: seating_chart.csv as before. Online: one chart per teacher."""
+    me = st.session_state.get("teacher", "").strip()
+    if not hosting.HOSTED or not me:
+        return Path("seating_chart.csv")
+    slug = "".join(c.lower() if c.isalnum() else "_" for c in me).strip("_")
+    return Path("seating_charts") / f"{slug}.csv"
+
+
 SKILL_NAMES = {k: v[0] for k, v in cal.SKILLS.items()}
 MISC_NAMES = {k: v[1] for k, v in cal.MISCONCEPTIONS.items()}
 LABELS = {**reader.LABELS, "graded": "Graded test or quiz", "glossary": "Word bank / glossary",
@@ -76,6 +90,8 @@ st.markdown("""
 .mirror-small {color: #46606A; font-size: 0.9rem;}
 </style>
 """, unsafe_allow_html=True)
+
+hosting.require_team_password(st)      # online: nothing below shows until the team password is typed
 
 
 # ---------------------------------------------------------------------------
@@ -108,9 +124,10 @@ def library() -> dict[str, Assignment]:
 
 def build_room(students, n):
     room = Classroom(n_desks=max(20, n))
-    if SEATING_CHART.exists():
+    chart = seating_chart_path()
+    if chart.exists():
         try:
-            room.seat_from_chart(students, SEATING_CHART)
+            room.seat_from_chart(students, chart)
             return room
         except (ChartMismatch, ValueError):
             pass
@@ -267,7 +284,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     sig = (base.name, tuple(changes), version_label, extra_note)
     if st.button("Rewrite with AI and check every problem", type="primary", key=f"{key}_go",
                  disabled=not changes):
-        profile = tp.load()
+        profile = tp.load(st.session_state.get("teacher", ""))
         notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
         if offered is not None:
             tp.record_choice(profile, base.name, offered, changes, [], extra_note)
@@ -383,7 +400,8 @@ CC_DOMAINS = {
 with st.sidebar:
     st.markdown("### 1 · You")
     teacher = st.text_input("Teacher name", key="teacher", placeholder="e.g. Ms. Rivera",
-                            help="Your saved assignments (lesson bank) are kept under this name on this computer.")
+                            help="Your saved assignments (lesson bank), preferences and seating chart are kept "
+                                 "under this name. Type it the same way every time.")
     st.markdown("### 2 · School")
     school_type = st.selectbox("School type", list(cal.SCHOOL_TYPES), key="school_type",
                                format_func=lambda k: cal.SCHOOL_TYPES[k]["label"],
@@ -451,13 +469,18 @@ with st.sidebar:
         st.success(f"Ready — using {'Google Gemini' if ai == 'gemini' else 'Anthropic Claude'}")
     else:
         st.warning("Needs an API key")
-    with st.expander("Add or change API key", expanded=not ai):
-        service = st.radio("AI service", ["Google Gemini", "Anthropic Claude"], horizontal=True)
-        key_in = st.text_input("Paste your API key", type="password")
-        if st.button("Save key") and key_in.strip():
-            Path("gemini_api_key.txt" if service == "Google Gemini" else "api_key.txt").write_text(key_in.strip())
-            st.rerun()
-        st.caption("Saved on this computer only (never uploaded to GitHub). If both keys are saved, Gemini is used.")
+    if hosting.HOSTED:
+        if not ai:
+            st.caption("The project lead needs to add the Gemini key in Render (Environment → GEMINI_API_KEY).")
+    else:
+        with st.expander("Add or change API key", expanded=not ai):
+            service = st.radio("AI service", ["Google Gemini", "Anthropic Claude"], horizontal=True)
+            key_in = st.text_input("Paste your API key", type="password")
+            if st.button("Save key") and key_in.strip():
+                Path("gemini_api_key.txt" if service == "Google Gemini" else "api_key.txt").write_text(key_in.strip())
+                st.rerun()
+            st.caption("Saved on this computer only (never uploaded to GitHub). If both keys are saved, Gemini is used.")
+    hosting.admin_box(st)
     st.caption(f"MIRROR version {VERSION}")
 
 # after saving, show the new assignment in every list
@@ -492,9 +515,18 @@ st.markdown(f"""<div class="mirror-head"><div class="word">MIRR<span>O</span>R</
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
 
-tabs = st.tabs(["1 · Assignment", "2 · Predictions", "3 · Change and re-test", "4 · Suggestions and rewrite",
-                "5 · Versions and seating", "6 · Teacher setup", "7 · Evidence checks"])
-tab_upload, tab_predict, tab_change, tab_suggest, tab_versions, tab_setup, tab_evidence = tabs
+TAB_NAMES = ["1 · Assignment", "2 · Predictions", "3 · Change and re-test", "4 · Suggestions and rewrite",
+             "5 · Versions and seating", "6 · Teacher setup"]
+if hosting.is_admin(st):
+    TAB_NAMES.append("7 · Evidence checks")      # project tools: only the project lead sees this online
+tabs = st.tabs(TAB_NAMES)
+tab_upload, tab_predict, tab_change, tab_suggest, tab_versions, tab_setup = tabs[:6]
+tab_evidence = tabs[6] if len(tabs) > 6 else None
+if hosting.HOSTED and not st.session_state.get("teacher", "").strip():
+    st.info("**Start here:** type your name in the sidebar under **1 · You**. Your saved assignments, "
+            "preferences and seating chart are kept under your name, so type it the same way each time.")
+    st.stop()
+
 
 # ---------------------------------------------------------------------------
 # Tab 1: upload — automatic reading
@@ -732,7 +764,7 @@ with tab_suggest:
     sug = st.session_state.get("suggestion")
     if sug and sug["key"] == run_key:
         rec, units = sug["rec"], sug["rec"]["units"]
-        prof_data = tp.load()
+        prof_data = tp.load(st.session_state.get("teacher", ""))
         if not rec["plan"]:
             st.success("No change in the list is predicted to help this class. The assignment already fits "
                        "these students well.")
@@ -878,9 +910,11 @@ with tab_versions:
     st.plotly_chart(fig, width="stretch", key="seat_fig")
     if seat_choice != seat_opts[0]:
         if st.button("Save as my seating chart"):
-            if SEATING_CHART.exists():
-                shutil.copy(SEATING_CHART, SEATING_CHART.with_suffix(".backup.csv"))
-            s_room.save_seating_chart(SEATING_CHART)
+            chart = seating_chart_path()
+            chart.parent.mkdir(parents=True, exist_ok=True)
+            if chart.exists():
+                shutil.copy(chart, chart.with_suffix(".backup.csv"))
+            s_room.save_seating_chart(chart)
             st.session_state["flash"] = ("Saved seating_chart.csv (the old one was copied to "
                                          "seating_chart.backup.csv).")
             st.rerun()
@@ -891,7 +925,7 @@ with tab_versions:
 # ---------------------------------------------------------------------------
 
 with tab_setup:
-    prof_data = tp.load()
+    prof_data = tp.load(st.session_state.get("teacher", ""))
     done = tp.setup_done(prof_data)
     st.markdown("Ten short practice lessons (about a minute each) so MIRROR learns which changes **you** like. "
                 "This is optional — you can skip it, and MIRROR also learns from the changes you tick in tab 4.")
@@ -958,8 +992,33 @@ with tab_setup:
 # Tab 7: evidence checks
 # ---------------------------------------------------------------------------
 
-with tab_evidence:
-    st.markdown("#### Rate a NAEP question")
+def evidence_tab():
+    st.markdown("#### Rate many NAEP questions at once (spreadsheet)")
+    st.markdown("Fill in one row per released NAEP question: its text and its real national percent correct "
+                "(from the NAEP Questions Tool, nces.ed.gov/nationsreportcard/nqt). Upload the file, and the AI "
+                "rates each question **from its text only** — the percent correct is saved after the rating, so the "
+                "test stays fair.")
+    st.download_button("Download the blank spreadsheet (CSV)", naep_rate.batch_template(),
+                       file_name="naep_questions_template.csv")
+    batch_file = st.file_uploader("Upload your filled-in spreadsheet (CSV)", type=["csv"], key="naep_batch")
+    if batch_file is not None:
+        try:
+            bdf = naep_rate.read_batch(batch_file)
+            st.caption(f"{len(bdf)} question(s) found in the file. Already-rated questions are skipped. "
+                       "About 30 seconds per question.")
+            if st.button(f"Rate {len(bdf)} question(s) with AI", type="primary"):
+                bar = st.progress(0.0)
+                lines = naep_rate.rate_batch(
+                    bdf, ask_ai(),
+                    on_progress=lambda i, n, q: bar.progress(i / max(n, 1), text=f"Rating {q}…" if q else "Done"))
+                st.session_state["naep_batch_result"] = lines
+        except ValueError as e:
+            st.error(str(e))
+    for line in st.session_state.get("naep_batch_result", []):
+        st.caption(line)
+
+    st.divider()
+    st.markdown("#### Or rate one NAEP question")
     st.markdown("Open the NAEP Questions Tool (nces.ed.gov/nationsreportcard/nqt). Copy a question's text — "
                 "**don't look at its results yet**. The AI rates it and the rating is saved first; then you type the "
                 "real national percent correct. Rating before looking is what makes the test fair.")
@@ -1024,3 +1083,8 @@ with tab_evidence:
         st.session_state["report"] = validate.REPORT.read_text()
     if "report" in st.session_state:
         st.markdown(st.session_state["report"])
+
+
+if tab_evidence is not None:
+    with tab_evidence:
+        evidence_tab()

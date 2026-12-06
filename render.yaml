@@ -1,0 +1,32 @@
+# render.yaml — how Render runs MIRROR online for the team.
+# Render reads this file when you choose New → Blueprint and pick this repository.
+# Passwords and the Gemini key are NOT in this file: Render asks for them the first time.
+
+services:
+  - type: web
+    name: mirror
+    runtime: python
+    plan: 0.5c-512mb            # Starter ($7/month), always on. ("free" sleeps and cannot keep saved work)
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: >-
+      streamlit run app.py
+      --server.port $PORT
+      --server.address 0.0.0.0
+      --server.headless true
+      --browser.gatherUsageStats false
+    healthCheckPath: /_stcore/health
+    autoDeployTrigger: commit   # every git push updates the app (anyone using it at that moment reloads)
+    disk:
+      name: mirror-data
+      mountPath: /var/data
+      sizeGB: 1                 # $0.25/month; lesson banks, preferences, logs, NAEP ratings, uploads
+    envVars:
+      - key: MIRROR_DATA_DIR
+        value: /var/data
+      - key: APP_PASSWORD       # team password: teachers type it once per visit
+        sync: false
+      - key: ADMIN_PASSWORD     # your password for tab 7 (project tools)
+        sync: false
+      - key: GEMINI_API_KEY     # the Gemini key; teachers never see it
+        sync: false

@@ -89,6 +89,80 @@ def set_actual(item_id: str, pct_correct: float, **groups) -> None:
     save(df)
 
 
+# ---------------------------------------------------------------------------
+# Many questions at once (spreadsheet)
+# ---------------------------------------------------------------------------
+# One row per question. The AI is given ONLY question_text; the percent-correct
+# columns are saved after its rating, so the rating cannot depend on the result.
+BATCH_COLUMNS = ["question_id", "year", "grade", "question_text", "pct_correct",
+                 "pct_frl", "pct_not_frl", "pct_ell", "pct_iep"]
+BATCH_REQUIRED = ["question_id", "question_text", "pct_correct"]
+_GROUP_COLS = {"pct_frl": "actual_pct_frl", "pct_not_frl": "actual_pct_not_frl",
+               "pct_ell": "actual_pct_ell", "pct_iep": "actual_pct_iep"}
+
+
+def batch_template() -> str:
+    """A blank spreadsheet (CSV) with one example row."""
+    ex = pd.DataFrame([dict(question_id="2019-8M3 #12", year="2019", grade="8",
+                            question_text="Paste the full question here, with the answer choices if it is multiple "
+                                          "choice.", pct_correct=62, pct_frl="", pct_not_frl="", pct_ell="",
+                            pct_iep="")], columns=BATCH_COLUMNS)
+    return ex.to_csv(index=False)
+
+
+def read_batch(file) -> pd.DataFrame:
+    df = pd.read_csv(file, dtype=str).fillna("")
+    df.columns = [c.strip().lower().replace(" ", "_") for c in df.columns]
+    missing = [c for c in BATCH_REQUIRED if c not in df.columns]
+    if missing:
+        raise ValueError("The spreadsheet needs these columns: " + ", ".join(BATCH_REQUIRED)
+                         + ". Missing: " + ", ".join(missing) + ". Download the template to see the layout.")
+    for c in BATCH_COLUMNS:
+        if c not in df.columns:
+            df[c] = ""
+    df = df[df["question_text"].str.strip() != ""]
+    return df[BATCH_COLUMNS]
+
+
+def _num(v):
+    v = str(v).strip().rstrip("%").strip()
+    if not v:
+        return None
+    try:
+        return float(v)
+    except ValueError:
+        raise ValueError(f"'{v}' is not a number (percent columns need numbers like 62)") from None
+
+
+def rate_batch(df: pd.DataFrame, ask_ai, on_progress=None) -> list[str]:
+    """Rate every new row, then save its real result. Saves after each question, so a
+    stopped run keeps what it finished. Returns one line per question for the teacher."""
+    done = set(load()["item_id"].astype(str))
+    out = []
+    for i, r in enumerate(df.to_dict("records")):
+        qid = str(r["question_id"]).strip() or f"row {i + 2}"
+        if on_progress:
+            on_progress(i, len(df), qid)
+        if qid in done:
+            out.append(f"{qid}: already rated — skipped")
+            continue
+        try:
+            pct = _num(r["pct_correct"])
+            if pct is None or not 0 <= pct <= 100:
+                raise ValueError("pct_correct must be a number from 0 to 100")
+            row, flags = rate(qid, r["year"], r["grade"] or "8", r["question_text"], ask_ai)   # text only
+            add(row)
+            set_actual(qid, pct, **{_GROUP_COLS[k]: _num(r[k]) for k in _GROUP_COLS if _num(r[k]) is not None})
+            out.append(f"{qid}: difficulty {row['difficulty']}, real {pct:.0f}% correct"
+                       + (f" (check: {'; '.join(flags)})" if flags else ""))
+            done.add(qid)
+        except Exception as e:          # noqa: BLE001 — keep going with the next question
+            out.append(f"{qid}: NOT saved — {e}")
+    if on_progress:
+        on_progress(len(df), len(df), "")
+    return out
+
+
 def main():
     try:
         ask_ai = reader.make_ai_caller()

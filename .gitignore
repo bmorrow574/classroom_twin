@@ -18,3 +18,7 @@ data/real/
 *.real.csv
 .vscode/settings.json
 .DS_Store
+teacher_profiles/
+seating_charts/
+naep_questions_template.csv
+*.patch

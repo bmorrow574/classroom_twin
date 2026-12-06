@@ -97,3 +97,14 @@ date,file,subject,setting,ai_read1,ai_read2,ai_answer,evidence,status,teacher_fi
 2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Fill	in	the	blanks:,OK,open,no,gemini-3.6-flash
 2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
 2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,skills,"graphing_lines, linear_equations",graphing_lines,"graphing_lines, linear_equations",Graphing	Lines	and	Line	Forms	Review	Worksheet | Solve	the	equation.		3.	5−2𝑥=11,CHECK,"graphing_lines, linear_equations",no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,difficulty,3,3,3,Write	the	equation	of	the	line	that	passes	through	the	following	points.,OK,3,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,steps,3,3,3,Write	the	equation	of	the	line	that	passes	through	the	following	points.		Simplify	to	write	your	equation	in	slope-intercept	form.		Then	graph	the	equation.,OK,3,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,vocab_load,3,3,3,a. Slope-Intercept	form:		Given	slope	=	m	and	y-intercept,OK,3,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,scaffolded,no,yes,no,(not on the page),CHECK,no,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,feedback,end,end,end,Answers: 1. a. y = mx + b,OK,end,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Write	the	equation	of	the	line	with	the	following	characteristics.,OK,open,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-06,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)

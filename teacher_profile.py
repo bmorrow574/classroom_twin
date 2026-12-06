@@ -30,7 +30,8 @@ from pathlib import Path
 
 from assignments import Assignment
 
-PROFILE_FILE = Path("teacher_profile.json")
+PROFILE_FILE = Path("teacher_profile.json")          # used when no teacher name is typed (as before)
+PROFILE_DIR = Path("teacher_profiles")               # one file per teacher name
 HABIT_MIN = 3          # a "habit" needs at least this many decisions about one kind of change
 HABIT_SHARE = 0.75     # ...and the same answer at least this often
 
@@ -60,21 +61,31 @@ SETUP_LESSONS = [
 ]
 
 
-def load() -> dict:
-    if PROFILE_FILE.exists():
+def _file(teacher: str) -> Path:
+    """Each teacher's preferences live in their own file, so teachers sharing the app never mix."""
+    name = "".join(c.lower() if c.isalnum() else "_" for c in teacher.strip()).strip("_")
+    return PROFILE_DIR / f"{name}.json" if name else PROFILE_FILE
+
+
+def load(teacher: str = "") -> dict:
+    path = _file(teacher)
+    if path.exists():
         try:
-            d = json.loads(PROFILE_FILE.read_text())
+            d = json.loads(path.read_text())
             d.setdefault("setup", {})
             d.setdefault("choices", [])
             d.setdefault("skipped_setup", False)
+            d["_teacher"] = teacher.strip()
             return d
         except json.JSONDecodeError:
             pass
-    return {"setup": {}, "choices": [], "skipped_setup": False}
+    return {"setup": {}, "choices": [], "skipped_setup": False, "_teacher": teacher.strip()}
 
 
 def save(profile: dict) -> None:
-    PROFILE_FILE.write_text(json.dumps(profile, indent=2))
+    path = _file(profile.get("_teacher", ""))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(profile, indent=2))
 
 
 def _decision(offered: list[dict], chosen_labels: list[str], extra: list[dict]) -> list[dict]:
