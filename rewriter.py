@@ -250,7 +250,7 @@ def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer
         if _problems(rw):
             break
     else:
-        raise RewriteError("The AI did not return a usable rewritten assignment. Please try again.")
+        raise RewriteError("The SI did not return a usable rewritten assignment. Please try again.")
     # keep the AI's problem numbers (usually the original's) if they are unique; otherwise number 1, 2, 3...
     ids = [str(p.get("id", "")).strip().rstrip(".") for p in _problems(rw)]
     keep_ids = all(ids) and len(set(ids)) == len(ids)
@@ -425,9 +425,9 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
         if not key.strip():
             reasons.append("No answer in the key")
         if missing:
-            reasons.append(f"{missing} of {len(sol)} AI solutions gave no answer")
+            reasons.append(f"{missing} of {len(sol)} SI solutions gave no answer")
         if disagree:
-            reasons.append(f"{disagree} of {len(sol)} independent AI solutions disagree with the key")
+            reasons.append(f"{disagree} of {len(sol)} independent SI solutions disagree with the key")
         if p.get("original_key_answer") and (
                 (key_letter and mc_letter(p["original_key_answer"], p["text"]) not in (None, key_letter.group(1).upper()))
                 or (not key_letter and mc.same_answer(key, p["original_key_answer"]) is False)):
@@ -613,7 +613,7 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
     t.style = "Light Grid Accent 1"
     for c, h in zip(t.rows[0].cells, ("#", "Answer", "Checks")):
         c.text = h
-    status_words = {"ok": "Agreed: 3 AI solutions + program", "flag": "FLAGGED",
+    status_words = {"ok": "Agreed: 3 SI solutions + program", "flag": "FLAGGED",
                     "teacher": "Open-ended: teacher checks"}
     for c in checks:
         r = t.add_row().cells
@@ -637,10 +637,10 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
         doc.add_paragraph(f"Graph grids: {rw['grids_original']} in the original, {rw.get('grids_revised', 0)} in "
                           f"this version.")
     doc.add_paragraph(
-        "Every problem was solved three times by AI without the key and, where possible, checked with "
+        "Every problem was solved three times by SI without the key and, where possible, checked with "
         "algebra by the program. This reduces errors but cannot guarantee there are none. "
         + ("The teacher's own answer key was used. " if rw.get("used_teacher_key") else
-           "The answer key was written by AI. "))
+           "The answer key was written by SI. "))
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()

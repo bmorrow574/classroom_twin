@@ -62,7 +62,7 @@ def rate(item_id: str, year: str, grade: str, text: str, ask_ai) -> tuple[dict, 
     row = dict(item_id=str(item_id).strip(), year=str(year).strip(), grade=str(grade).strip(),
                description=" ".join(text.split())[:100], skills=";".join(final.get("skills", [])),
                difficulty=final["difficulty"], steps=final["steps"], reading_load=final["reading_load"],
-               item_type=final["item_type"], rated_by=f"AI ({reader.LAST_MODEL or 'model'})")
+               item_type=final["item_type"], rated_by=f"SI ({reader.LAST_MODEL or 'model'})")
     return row, flags
 
 
@@ -185,7 +185,7 @@ def main():
         except (reader.ReaderError, ValueError) as e:
             print(f"Not saved: {e}")
             continue
-        print(f"Saved the AI rating: skills {row['skills'] or '(none)'}, difficulty {row['difficulty']}, "
+        print(f"Saved the SI rating: skills {row['skills'] or '(none)'}, difficulty {row['difficulty']}, "
               f"steps {row['steps']}, reading load {row['reading_load']}, {row['item_type']}.")
         for f in flags:
             print("  check: " + f)

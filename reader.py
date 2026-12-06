@@ -305,13 +305,13 @@ def get_text(path: Path, ask_ai) -> tuple[str, str]:
             return text, "PDF text"
         block = {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
                                                 "data": base64.b64encode(path.read_bytes()).decode()}}
-        return ask_ai([block, {"type": "text", "text": TRANSCRIBE_PROMPT}]), "AI transcription of scanned PDF"
+        return ask_ai([block, {"type": "text", "text": TRANSCRIBE_PROMPT}]), "SI transcription of scanned PDF"
     media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
              ".gif": "image/gif", ".webp": "image/webp"}.get(suffix)
     if media:
         block = {"type": "image", "source": {"type": "base64", "media_type": media,
                                              "data": base64.b64encode(path.read_bytes()).decode()}}
-        return ask_ai([block, {"type": "text", "text": TRANSCRIBE_PROMPT}]), "AI transcription of image"
+        return ask_ai([block, {"type": "text", "text": TRANSCRIBE_PROMPT}]), "SI transcription of image"
     raise ReaderError(f"Can't read {path.name}. Use a PDF, PNG, JPG, or TXT file.")
 
 
@@ -444,7 +444,7 @@ def check_one(setting: str, item, text: str):
     allowed, absent_ok = ALL_SETTINGS[setting]
     value, evidence = _coerce(setting, item.get("value")), str(item.get("evidence") or "")
     if value == "unknown":
-        return None, "", "AI said unknown"
+        return None, "", "SI said unknown"
     if evidence == NOT_ON_PAGE:
         if absent_ok and value == ABSENT_VALUE[setting]:
             return value, "(not on the page)", ""
@@ -485,7 +485,7 @@ def check_read(reply: dict, text: str, subject: str = "math") -> dict:
             conf = raw.get("confidence", "") if isinstance(raw, dict) else ""
             problems = [prob] if prob else []
             if v is not None and conf == "low":
-                problems.append("AI had low confidence")
+                problems.append("SI had low confidence")
             out[setting] = (v, ev, problems)
     return out
 
@@ -499,13 +499,13 @@ def combine_reads(r1: dict, r2: dict) -> dict:
         if v1 is not None and v2 is not None:
             value, ev = v1, e1
             if v1 != v2:
-                notes.append(f"two AI reads disagreed: {_fmt(v1)} vs {_fmt(v2)}")
+                notes.append(f"two SI reads disagreed: {_fmt(v1)} vs {_fmt(v2)}")
         elif v1 is not None or v2 is not None:
             value, ev = (v1, e1) if v1 is not None else (v2, e2)
-            notes.append("one AI read failed the checks")
+            notes.append("one SI read failed the checks")
         else:
             value, ev = None, ""
-            notes.append("AI could not answer with verified evidence")
+            notes.append("SI could not answer with verified evidence")
         notes += [f"read 1: {p}" for p in p1] + [f"read 2: {p}" for p in p2 if p not in p1]
         status = "OK" if not notes else "CHECK"
         result[s] = dict(value=value, evidence=ev, status=status, note="; ".join(notes),
@@ -580,7 +580,7 @@ def auto_settings(result: dict) -> tuple[dict, list[str]]:
         if v is None:
             v = ABSENT_VALUE.get(s, FALLBACK.get(s))
             what = "no skills" if s == "skills" else _nice(s, v)
-            flags.append(f"{LABELS[s]}: the AI could not back an answer with a quote, so it is set to "
+            flags.append(f"{LABELS[s]}: the SI could not back an answer with a quote, so it is set to "
                          f"{what}. Please check.")
         elif r["status"] == "CHECK":
             flags.append(f"{LABELS[s]}: {_nice(s, v)} ({_nice_note(r['note'])}).")
@@ -732,12 +732,12 @@ def read_assignment(path: Path, ask_ai, subject: str = "math", save: bool = True
     result = analyze(path, ask_ai, subject, grade)
     final, flags = auto_settings(result)
     print(f"\n{path.name}: read via {result['how']}.")
-    print("AI read this as: " + summary_line(final))
+    print("SI read this as: " + summary_line(final))
     for f in flags:
         print("  check: " + f)
     if not save:
         save_result(path.name, result, None, None)
-        print(f"AI answers saved to {LOG_FILE} (not added to the assignment list).")
+        print(f"SI answers saved to {LOG_FILE} (not added to the assignment list).")
         return None
     a = save_result(path.name, result, path.stem, final)
     print(f"Saved: {APPROVED_DIR / (_slug(path.stem) + '.json')}. To fix a setting, use tab 1 in the app.")

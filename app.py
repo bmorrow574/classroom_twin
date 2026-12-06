@@ -264,7 +264,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         return
     teacher_key = reader.key_text(base.name)
     if not teacher_key:
-        up_key = st.file_uploader("Your answer key for the original (optional). If you add one, the AI keeps your "
+        up_key = st.file_uploader("Your answer key for the original (optional). If you add one, the SI keeps your "
                                   "answers and any difference is flagged.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                   key=f"{key}_keyup")
         if up_key is not None and st.button("Use this answer key", key=f"{key}_keybtn"):
@@ -282,7 +282,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
 
     run_key = f"rw_{key}"
     sig = (base.name, tuple(changes), version_label, extra_note)
-    if st.button("Rewrite with AI and check every problem", type="primary", key=f"{key}_go",
+    if st.button("Rewrite with SI and check every problem", type="primary", key=f"{key}_go",
                  disabled=not changes):
         profile = tp.load(st.session_state.get("teacher", ""))
         notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
@@ -329,7 +329,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.caption(f"Graph grids: {rw['grids_original']} in the original, {rw['grids_revised']} in this version.")
 
     table = pd.DataFrame([{"#": x["id"], "Problem": x["text"], "Answer key": x["answer"],
-                           "3 AI solutions": " | ".join(a or "—" for a in x["solves"]),
+                           "3 SI solutions": " | ".join(a or "—" for a in x["solves"]),
                            "Program check": {"pass": "passed", "fail": "FAILED", "n/a": "—"}[x["program"]],
                            "Status": {"ok": "Agreed", "flag": "FLAGGED", "teacher": "You check"}[x["status"]],
                            "Why": "; ".join(x["reasons"])} for x in checks])
@@ -367,7 +367,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         for line in rewriter.to_text(rw).splitlines():
             st.markdown(line)
         if rw.get("change_notes"):
-            st.markdown("**What the AI changed:** " + " · ".join(map(str, rw["change_notes"])))
+            st.markdown("**What the SI changed:** " + " · ".join(map(str, rw["change_notes"])))
 
     ok = st.checkbox("I read the new assignment and its answer key, and checked every flagged and open-ended "
                      "problem.", key=f"{key}_confirm")
@@ -377,7 +377,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                        on_click=rewriter.log_download, args=(base.name, res, version_label, True))
     if not ok:
-        st.caption("The download unlocks after you tick the box. AI can make math mistakes; the checks reduce "
+        st.caption("The download unlocks after you tick the box. SI can make math mistakes; the checks reduce "
                    "them but can't rule them out.")
 
 
@@ -418,8 +418,24 @@ with st.sidebar:
                          plan_504=st.slider("Students with a 504 plan (%)", 0, 20, 3) / 100)
     st.markdown("### 3 · Subject")
     subj_keys = list(subjects.SUBJECTS)
-    subject = st.selectbox("Subject you teach", subj_keys, format_func=subjects.label, key="subject",
-                           help="Sets how the AI reads new assignments.")
+    me = st.session_state.get("teacher", "").strip()
+    saved_subjects = [k for k in (tp.load(me).get("subjects", []) if me else []) if k in subj_keys]
+    if st.session_state.get("_subjects_for") != me:          # new name typed: bring back that teacher's list
+        st.session_state["my_subjects"] = saved_subjects
+        st.session_state["_subjects_for"] = me
+    my_subjects = st.multiselect("Subjects you teach", subj_keys, key="my_subjects", format_func=subjects.label,
+                                 placeholder="Pick every subject you teach",
+                                 help="Pick all that apply. Saved under your name, so you only do this once.")
+    if me and my_subjects != saved_subjects:
+        _p = tp.load(me)
+        _p["subjects"] = my_subjects
+        tp.save(_p)
+    subject_options = my_subjects or subj_keys
+    if st.session_state.get("subject") not in subject_options:
+        st.session_state["subject"] = subject_options[0]
+    subject = st.selectbox("This assignment's subject", subject_options, format_func=subjects.label, key="subject",
+                           help="Each assignment has one subject. It sets how the SI reads the assignment and "
+                                "which scores drive the predictions.")
     language = ""
     if subjects.pack(subject).get("languages"):
         language = st.selectbox("Language", subjects.pack(subject)["languages"], key="language")
@@ -446,11 +462,11 @@ with st.sidebar:
     custom_criteria = ""
     if a_type == "Custom":
         custom_desc = st.text_input("Describe the assignment type", key="custom_desc")
-        if st.button("Draft criteria with AI", disabled=not custom_desc.strip()):
+        if st.button("Draft criteria with SI", disabled=not custom_desc.strip()):
             try:
                 st.session_state["custom_criteria"] = reader.draft_criteria(custom_desc, subject, int(grade), ask_ai())
             except Exception as e:          # noqa: BLE001
-                st.error(f"The AI could not be reached: {e}")
+                st.error(f"The SI could not be reached: {e}")
         custom_criteria = st.text_area("Criteria (edit, then they are saved with the assignment)",
                                        st.session_state.get("custom_criteria", ""), key="custom_criteria_box")
     t1, t2 = st.columns([2, 1])
@@ -461,7 +477,7 @@ with st.sidebar:
     st.caption("All students are synthetic (fictitious names, marked “synthetic”). No real student data is used.")
 
     st.divider()
-    st.markdown("### AI reader")
+    st.markdown("### SI reader")
     ai = reader.which_ai()
     if "ask_ai" in st.session_state:
         st.success("Ready (test mode)")
@@ -474,7 +490,7 @@ with st.sidebar:
             st.caption("The project lead needs to add the Gemini key in Render (Environment → GEMINI_API_KEY).")
     else:
         with st.expander("Add or change API key", expanded=not ai):
-            service = st.radio("AI service", ["Google Gemini", "Anthropic Claude"], horizontal=True)
+            service = st.radio("SI service", ["Google Gemini", "Anthropic Claude"], horizontal=True)
             key_in = st.text_input("Paste your API key", type="password")
             if st.button("Save key") and key_in.strip():
                 Path("gemini_api_key.txt" if service == "Google Gemini" else "api_key.txt").write_text(key_in.strip())
@@ -535,11 +551,11 @@ if hosting.HOSTED and not st.session_state.get("teacher", "").strip():
 with tab_upload:
     st.markdown(f"Upload a **blank** Grade {grade} {subjects.label(subject)}{f' ({language})' if language else ''} "
                 "assignment (PDF, Word file, screenshot, or text file). "
-                "The AI reads it twice, checks every answer against the page, and fills in the settings for you. "
+                "The SI reads it twice, checks every answer against the page, and fills in the settings for you. "
                 "You don't have to rate anything. Change the subject in the sidebar.")
     up = st.file_uploader("Assignment file", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_assign")
     up_key = st.file_uploader("Answer key (optional)", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_key",
-                              help="Used later when the AI rewrites this assignment. If you skip it, the AI writes "
+                              help="Used later when the SI rewrites this assignment. If you skip it, the SI writes "
                                    "the answer key and every answer is checked.")
     if up is not None and st.button("Read it", type="primary"):
         UPLOAD_DIR.mkdir(exist_ok=True)
@@ -565,7 +581,7 @@ with tab_upload:
             st.session_state["pending_select"] = saved.name
             st.rerun()
         except ValueError as e:
-            st.error(f"The AI's reading could not be used: {e}")
+            st.error(f"The SI's reading could not be used: {e}")
         except reader.ReaderError as e:
             st.error(str(e))
         except Exception as e:          # noqa: BLE001 — network problems, API errors, unexpected replies
@@ -575,7 +591,7 @@ with tab_upload:
     lr = st.session_state.get("last_read")
     if lr:
         st.markdown(f"#### {lr['name']}")
-        st.markdown(f'<div class="mirror-read"><b>AI read this as:</b> {reader.summary_line(lr["final"])}</div>',
+        st.markdown(f'<div class="mirror-read"><b>SI read this as:</b> {reader.summary_line(lr["final"])}</div>',
                     unsafe_allow_html=True)
         st.caption(f"Read from {lr['file']} via {lr['result']['how']}. Saved — it is already in every assignment "
                    f"list." + (" Your answer key was saved with it." if lr.get("has_key") else ""))
@@ -595,9 +611,9 @@ with tab_upload:
                         st.rerun()
                     except ValueError as e:
                         st.error(str(e))
-        with st.expander("Text the AI read, and its evidence"):
+        with st.expander("Text the SI read, and its evidence"):
             st.text(lr["result"]["text"])
-            ev = pd.DataFrame([{"Setting": LABELS[s], "AI answer": reader._nice(s, r["value"]),
+            ev = pd.DataFrame([{"Setting": LABELS[s], "SI answer": reader._nice(s, r["value"]),
                                 "Quote from the page": r["evidence"], "Note": r["note"]}
                                for s, r in lr["result"]["combined"].items()])
             st.dataframe(ev, hide_index=True, width="stretch")
@@ -749,7 +765,7 @@ with tab_change:
 with tab_suggest:
     st.markdown("The twin tries **every change you could make** (and every combination of up to three) on the same "
                 "students and suggests the ones predicted to help **this class** most. **You choose** which changes "
-                "to make; then the AI can rewrite the assignment with them.")
+                "to make; then the SI can rewrite the assignment with them.")
     s_name = st.selectbox("Assignment", names, key="suggest_choice")
     s_base = in_context(lib[s_name])
     st.caption(describe(s_base))
@@ -816,7 +832,7 @@ with tab_suggest:
                        "multiple choice (guessing would raise “percent correct” without real learning).")
 
             st.markdown("#### Rewrite the assignment")
-            note = st.text_input("Anything else the AI should know? (optional)", key=f"note_{reader._slug(s_name)}",
+            note = st.text_input("Anything else the SI should know? (optional)", key=f"note_{reader._slug(s_name)}",
                                  placeholder="e.g. keep it to one page; use real-world contexts")
             rewrite_panel(s_base, chosen, f"t4_{reader._slug(s_name)}", offered=offered, extra_note=note)
 
@@ -930,7 +946,7 @@ with tab_setup:
     st.markdown("Ten short practice lessons (about a minute each) so MIRROR learns which changes **you** like. "
                 "This is optional — you can skip it, and MIRROR also learns from the changes you tick in tab 4.")
     st.info("How this is used: your choices are shown next to future suggestions, and your notes and clear habits "
-            "are given to the AI as examples when it rewrites. Predictions never change. Be aware that MIRROR copies "
+            "are given to the SI as examples when it rewrites. Predictions never change. Be aware that MIRROR copies "
             "your judgment — if you're new to a subject or a class, treat your early choices as a starting point.")
     st.progress(done / len(tp.SETUP_LESSONS), text=f"{done} of {len(tp.SETUP_LESSONS)} lessons done"
                 + (" · setup skipped" if prof_data.get("skipped_setup") else ""))
@@ -969,7 +985,7 @@ with tab_setup:
                       if r["change"] not in keep and r["change"] not in [p["change"] for p in plan]]
             add_labels = st.multiselect("Add these changes", [o["change"] for o in others], key=f"add_{lesson}")
             added = [o for o in others if o["change"] in add_labels]
-        note = st.text_input("Note for the AI (optional)", key=f"lnote_{lesson}",
+        note = st.text_input("Note for the SI (optional)", key=f"lnote_{lesson}",
                              placeholder="e.g. I avoid group work on new skills")
         if st.button("Save and go to the next lesson", type="primary", key=f"lsave_{lesson}"):
             tp.record_setup(prof_data, lesson, offered, keep, added, note)
@@ -986,7 +1002,7 @@ with tab_setup:
                      hide_index=True, width="stretch")
         lines = tp.notes_for_prompt(prof_data)
         if lines:
-            st.markdown("Given to the AI when it rewrites:\n" + "\n".join(f"- {x}" for x in lines))
+            st.markdown("Given to the SI when it rewrites:\n" + "\n".join(f"- {x}" for x in lines))
 
 # ---------------------------------------------------------------------------
 # Tab 7: evidence checks
@@ -995,7 +1011,7 @@ with tab_setup:
 def evidence_tab():
     st.markdown("#### Rate many NAEP questions at once (spreadsheet)")
     st.markdown("Fill in one row per released NAEP question: its text and its real national percent correct "
-                "(from the NAEP Questions Tool, nces.ed.gov/nationsreportcard/nqt). Upload the file, and the AI "
+                "(from the NAEP Questions Tool, nces.ed.gov/nationsreportcard/nqt). Upload the file, and the SI "
                 "rates each question **from its text only** — the percent correct is saved after the rating, so the "
                 "test stays fair.")
     st.download_button("Download the blank spreadsheet (CSV)", naep_rate.batch_template(),
@@ -1006,7 +1022,7 @@ def evidence_tab():
             bdf = naep_rate.read_batch(batch_file)
             st.caption(f"{len(bdf)} question(s) found in the file. Already-rated questions are skipped. "
                        "About 30 seconds per question.")
-            if st.button(f"Rate {len(bdf)} question(s) with AI", type="primary"):
+            if st.button(f"Rate {len(bdf)} question(s) with SI", type="primary"):
                 bar = st.progress(0.0)
                 lines = naep_rate.rate_batch(
                     bdf, ask_ai(),
@@ -1020,7 +1036,7 @@ def evidence_tab():
     st.divider()
     st.markdown("#### Or rate one NAEP question")
     st.markdown("Open the NAEP Questions Tool (nces.ed.gov/nationsreportcard/nqt). Copy a question's text — "
-                "**don't look at its results yet**. The AI rates it and the rating is saved first; then you type the "
+                "**don't look at its results yet**. The SI rates it and the rating is saved first; then you type the "
                 "real national percent correct. Rating before looking is what makes the test fair.")
     with st.form("naep_form", clear_on_submit=True):
         c = st.columns(3)
@@ -1028,14 +1044,14 @@ def evidence_tab():
         n_year = c[1].text_input("Year", placeholder="2019")
         n_grade = c[2].text_input("Grade", value="8")
         n_text = st.text_area("Question text (include answer choices if multiple choice)", height=140)
-        go = st.form_submit_button("Rate with AI and save", type="primary")
+        go = st.form_submit_button("Rate with SI and save", type="primary")
     if go:
         try:
             with st.spinner("Rating the question twice and checking the quotes…"):
                 row, flags = naep_rate.rate(n_id, n_year, n_grade, n_text, ask_ai())
                 naep_rate.add(row)
             st.session_state["naep_last"] = row["item_id"]
-            st.success(f"Saved the AI's rating for {row['item_id']}: skills {row['skills'] or '(none)'}, difficulty "
+            st.success(f"Saved the SI's rating for {row['item_id']}: skills {row['skills'] or '(none)'}, difficulty "
                        f"{row['difficulty']}, steps {row['steps']}, reading load {row['reading_load']}, "
                        f"{TYPE_NAMES[row['item_type']].lower()}.")
             for f in flags:
@@ -1043,7 +1059,7 @@ def evidence_tab():
         except (reader.ReaderError, ValueError) as e:
             st.error(str(e))
         except Exception as e:          # noqa: BLE001
-            st.error(f"The AI could not be reached: {e}")
+            st.error(f"The SI could not be reached: {e}")
 
     naep = naep_rate.load()
     waiting = naep[naep["actual_pct_correct"].isna()]["item_id"].astype(str).tolist()
@@ -1074,7 +1090,7 @@ def evidence_tab():
 
     st.divider()
     st.markdown("#### Validation report")
-    st.caption("Realistic students, NAEP test, AI reader consistency, fairness audit (including race and gender on "
+    st.caption("Realistic students, NAEP test, SI reader consistency, fairness audit (including race and gender on "
                "10,000 synthetic students), version fairness, and the ASSISTments learning-gain check.")
     if st.button("Run the validation report"):
         import validate

@@ -209,14 +209,14 @@ def _norm_value(v) -> str:
 
 
 def check_reader() -> str:
-    head = "## 3. AI assignment reader\n\n"
+    head = "## 3. SI assignment reader\n\n"
     if not LOG_FILE.exists():
         return head + "Not run yet: no assignments have been read (reader_log.csv does not exist).\n"
     log = pd.read_csv(LOG_FILE, dtype=str)
     log = log[~log["status"].isin(["COMPUTED"])]
     ai_rows = log[log["status"] != "FIXED"]
     if log.empty:
-        return head + "Not run yet: reader_log.csv has no AI answers.\n"
+        return head + "Not run yet: reader_log.csv has no SI answers.\n"
     rows = []
     for setting, g in log.groupby("setting"):
         g_ai = ai_rows[ai_rows["setting"] == setting]
@@ -225,7 +225,7 @@ def check_reader() -> str:
         both = g_ai[(g_ai["ai_read1"] != "unknown") & (g_ai["ai_read2"] != "unknown")]
         agree = (both["ai_read1"].map(_norm_value) == both["ai_read2"].map(_norm_value)).mean() if len(both) else None
         row = {"setting": setting, "assignments": g_ai["file"].nunique(),
-               "two AI reads agree": "" if agree is None else f"{agree:.0%}",
+               "two SI reads agree": "" if agree is None else f"{agree:.0%}",
                "needed a check": f"{(g_ai['status'] == 'CHECK').mean():.0%}"}
         if "teacher_changed" in g:
             seen = g[g["teacher_changed"].isin(["yes", "no"])]
@@ -234,9 +234,9 @@ def check_reader() -> str:
                 row["teacher fixed it"] = f"{files_fixed.mean():.0%}"
         rows.append(row)
     files = log["file"].nunique()
-    return (head + f"{files} assignment file(s) read. The AI reads each assignment twice; "
-            "\"two AI reads agree\" is how often both reads gave the same answer. \"Teacher fixed it\" is how often "
-            "a teacher changed the AI's automatic setting (version 3 and later).\n\n"
+    return (head + f"{files} assignment file(s) read. The SI reads each assignment twice; "
+            "\"two SI reads agree\" is how often both reads gave the same answer. \"Teacher fixed it\" is how often "
+            "a teacher changed the SI's automatic setting (version 3 and later).\n\n"
             f"{_table(pd.DataFrame(rows))}\n\n"
             "This measures consistency, not correctness: two reads can agree and both be wrong. "
             "The NAEP test (section 2) is the check against real results.\n")
@@ -308,7 +308,7 @@ def main():
              check_version_fairness(pop), "## 6. " + validate_gains.run()[0].split("## ", 1)[1],
              "## What this does and does not show\n\n"
              "- It tests whether the twin's **predicted percent correct** matches real public results (NAEP), "
-             "whether the **AI reader** is consistent, and — once experiments are coded — whether the twin picks "
+             "whether the **SI reader** is consistent, and — once experiments are coded — whether the twin picks "
              "the winner of real ASSISTments experiments.\n"
              "- Every value that changes a prediction has a published or fitted source (WEIGHT_SOURCES in "
              "calibration.py) and is shown with its range. Whether those published sizes hold in OUR "
