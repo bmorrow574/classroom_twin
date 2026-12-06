@@ -1,0 +1,14 @@
+Algebra	1B		 Unit	0	Linear	Review		Name:____________________________	 
+Graphing	Lines	and	Line	Forms	Review	Worksheet	Problems	I	struggled	with:			Fill	in	the	blanks:	1. 	Give	the	general	equation	for	three	different	forms	of	a	line.	a. Slope-Intercept	form:		Given	slope	=	m	and	y-intercept	(0,b)	_____________________________________	b. Point-Slope	form:		Given	point	(𝑥!,𝑦!)	and	slope	=	m	_____________________________________	c. Standard	form	of	a	line:	Given	real	constants	A,	B,	and	C	_____________________________________	2. All	vertical	lines	have	the	form	_________________	for	some	constant	c.	3. All	horizontal	lines	have	the	form	_______________	for	some	constant	b.	4. If	𝑓(𝑥)	is	a	linear	function,	then	it’s	graph	will	be	a	__________________.		Graph	the	equation.		5.	𝑦="#𝑥+3												Graph	the	equation.	6.	2𝑥−3𝑦=12							
+Algebra	1B		 Unit	0		 Linear	Review		
+Write	the	equation	of	the	line	with	the	following	characteristics.		Then	graph	the	equation.		7.	slope:	5						y-intercept:	(0,	-2)				8.		Vertical	line	through	(2,	-4)						9.		Horizontal	line	through	(2,	-4)				10.	slope:	-1/3		through	the	point:	(6,	-2)					Write	the	equation	of	the	line	that	passes	through	the	following	points.		Simplify	to	write	your	equation	in	slope-intercept	form.		Then	graph	the	equation.		11.	(2,	6),	(-6,	-4)							12.	(-6,	1),	(3,	-5)							
+7. 
+8. 
+9. 
+10. 
+11. 
+12. 
+Algebra	1B		 Unit	0		 Linear	Review		And	some	Algebra	1A	content	worth	reviewing	quickly			Simplify	the	expression.		1.	!"#$%#&					2.	(𝑔−1)(−4)+3𝑔							Solve	the	equation.		3.	5−2𝑥=11			4.	−7(2𝑥−10)=4𝑥−10												5. Accurately	graph	the	following,	clearly	labeling	key	points.	a.		𝑦=2𝑥−3			b.	𝑦−1=2(𝑥−3)		c.	2𝑥+4𝑦=−8	 
+     
+
+Algebra	1B		 Unit	0		 Linear	Review		Answers: 1. a. y = mx + b b. y - y1 = m(x - x1) c. Ax + By = C 2. x = c 3. y = b 4. line 5. Use Desmos or your TI84 Calculator to graph the line to check your answer 6. Use Desmos or your TI84 Calculator to graph the line to check your answer 7. y = 5x - 2 and use Desmos or your TI84 Calculator to check your graph 8. x = 2 and use Desmos or your TI84 Calculator to check your graph 9. y = -4 and use Desmos or your TI84 Calculator to check your graph 10. y = (-1/3)x and use Desmos or your TI84 Calculator to check your graph 11. y = (5/4)x + 7/2 and use Desmos or your TI84 Calculator to check your graph 12. y = (-2/3)x – 3 and use Desmos or your TI84 Calculator to check your graph And	some	Algebra	1A	content	worth	reviewing	quickly	Answers:	1. (4/7)x	–	3	2. -g	+	4			or	4	–	g	3. x	=	-3	4. x	=	40/9	5. Use Desmos or your TI84 Calculator to graph & check your answer, key points that should have been recognized from the equation and labeled are:  a. (0, -3)    b. (3, 1)    c. (-4, 0) & (0, 2)  

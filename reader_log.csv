@@ -53,3 +53,47 @@ date,file,subject,setting,ai_read1,ai_read2,ai_answer,evidence,status,teacher_fi
 2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Give the general equation for three different forms of a line.,OK,open,no,gemini-3.8-flash
 2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.8-flash
 2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,skills,"expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations","11.	(2,	6),	(-6,	-4) | 3.	5−2𝑥=11 | 2.	(𝑔−1)(−4)+3𝑔",OK,"expressions, graphing_lines, linear_equations",no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,difficulty,3,3,3,"11.	(2,	6),	(-6,	-4)",OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,steps,3,3,3,"11.	(2,	6),	(-6,	-4)",OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,vocab_load,3,3,3,Slope-Intercept	form:,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,scaffolded,no,yes,no,(not on the page),CHECK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,feedback,end,end,end,Answers: 1. a. y = mx + b,OK,end,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,3.	5−2𝑥=11,OK,open,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,skills,"expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations",Write the equation of the line that passes through the following points. | Solve the equation. | Simplify the expression.,OK,"expressions, graphing_lines, linear_equations",no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,difficulty,3,3,3,Write the equation of the line that passes through the following points.,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,steps,3,3,3,Write the equation of the line that passes through the following points.,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,vocab_load,3,3,3,Slope-Intercept form:,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,scaffolded,no,yes,no,(not on the page),CHECK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,feedback,end,end,end,Answers: 1. a. y = mx + b,OK,end,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Graph the equation.,OK,open,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,skills,"expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations",Use Desmos or your TI84 Calculator to graph the line to check your answer | Solve	the	equation. | Simplify	the	expression.,OK,"expressions, graphing_lines, linear_equations",no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,difficulty,3,3,3,"11.	(2,	6),	(-6,	-4)",OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,steps,3,3,3,"11.	(2,	6),	(-6,	-4)",OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,vocab_load,3,3,3,Slope-Intercept	form:,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,scaffolded,yes,yes,yes,Fill	in	the	blanks:,OK,yes,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,feedback,end,end,end,Answers: 1. a. y = mx + b,OK,end,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Use Desmos or your TI84 Calculator to graph the line to check your answer,OK,open,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,skills,"expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations","expressions, graphing_lines, linear_equations",(𝑔−1)(−4)+3𝑔 | −7(2𝑥−10)=4𝑥−10 | 𝑦−1=2(𝑥−3),OK,"expressions, graphing_lines, linear_equations",no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,difficulty,3,3,3,−7(2𝑥−10)=4𝑥−10,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,steps,3,3,3,Simplify	to	write	your	equation	in	slope-intercept	form.,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,vocab_load,3,3,3,Slope-Intercept	form:,OK,3,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,scaffolded,yes,no,yes,Fill	in	the	blanks:,CHECK,yes,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,worked_examples,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,feedback,end,end,end,Answers: 1. a. y = mx + b,OK,end,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,group_work,no,no,no,(not on the page),OK,no,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,item_type,open,open,open,Fill	in	the	blanks:,OK,open,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,targets_misconceptions,none,none,none,(not on the page),OK,none,no,gemini-3.6-flash
+2026-12-05,Linear Forms and Graphing Lines Review Worksheet (1).pdf,math,reading_load,,,2,"computed: 361 words, grade 3.6",COMPUTED,2,no,(program)

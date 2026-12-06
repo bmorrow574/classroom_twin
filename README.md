@@ -1,8 +1,8 @@
-# MIRROR — Classroom Digital Twin, version 4.0 (Presidential AI Challenge)
+# MIRROR — Classroom Digital Twin, version 4.0 (Presidential SI Challenge)
 
 A digital twin of a Grade 9 classroom. A teacher gives it a blank assignment; it predicts, for each synthetic
 student and for the whole class, the percent they will get right, the chance they finish, and how much they might
-learn, with the reasons. The teacher then chooses changes, and the AI can rewrite the assignment with them — every
+learn, with the reasons. The teacher then chooses changes, and the SI can rewrite the assignment with them — every
 problem is checked before the teacher can download it.
 
 **No student data is used anywhere.** All students are made up (synthetic). The only real data are public,
@@ -23,16 +23,16 @@ click in the terminal and press **Control + C**.
   of class (typical, high-need, advanced), the number of students, and a class number for a different random class.
   Paste your Gemini (or Anthropic) API key once; it is saved on your computer only.
 - **1 · Assignment:** upload a blank PDF, screenshot, or text file (and, if you like, your answer key) and click
-  **Read it**. The AI reads it twice, checks every answer against the page, and fills in the settings
-  automatically. You see one line — "AI read this as …" — and anything worth a look. Fixing a setting is optional.
+  **Read it**. The SI reads it twice, checks every answer against the page, and fills in the settings
+  automatically. You see one line — "SI read this as …" — and anything worth a look. Fixing a setting is optional.
   **Teachers never rate assignments.**
 - **2 · Predictions:** class summary, a **"What do these numbers mean?"** panel, the 3D classroom colored by
   predicted gain, the students who need attention first, every student with reasons, a fairness check (support
   groups), and details for one student.
 - **3 · Change and re-test:** change any setting by hand and compare with the original.
 - **4 · Suggestions and rewrite:** the twin tries every change and every combination of up to three, and ticks the
-  best ones. **You choose** which to make (your past choices are shown under each). Then **Rewrite with AI and check
-  every problem**: the AI rewrites the assignment, three separate AI calls solve every problem without the key, the
+  best ones. **You choose** which to make (your past choices are shown under each). Then **Rewrite with SI and check
+  every problem**: the SI rewrites the assignment, three separate SI calls solve every problem without the key, the
   program checks the math itself with algebra, and disagreements are flagged. You can fix flagged problems and
   re-check. The **Word download stays locked** until you tick "I checked the new assignment". Every download is
   logged in `rewrite_log.csv`.
@@ -43,9 +43,9 @@ click in the terminal and press **Control + C**.
   **preferential seating** (lowest predicted gain at the front). Seating does not change any prediction.
   **Save as my seating chart** replaces `seating_chart.csv` and keeps the old one as `seating_chart.backup.csv`.
 - **6 · Teacher setup:** 10 short practice lessons (about a minute each, skippable). MIRROR records which changes
-  you agree with; your notes and clear habits are given to the AI as examples when it rewrites. Predictions never
+  you agree with; your notes and clear habits are given to the SI as examples when it rewrites. Predictions never
   change. Caution: MIRROR copies your judgment.
-- **7 · Evidence checks:** rate released NAEP questions with AI (then type only the real percent correct), and run
+- **7 · Evidence checks:** rate released NAEP questions with SI (then type only the real percent correct), and run
   the validation report.
 
 ## Getting new versions from Claude
@@ -87,14 +87,14 @@ choose **Open Preview** (or use tab 7 in the app).
 | `subjects.py`, `subject_packs/*.json` | **Subject packs**: one settings file per subject. Add a subject by copying a file |
 | `students.py` | Makes synthetic students: scores, skill knowledge, misconceptions, confidence, math anxiety, belonging, persistence, help-seeking, support needs, demographics |
 | `assignments.py` | Describes an assignment and makes the predictions, with the low–high range |
-| `reader.py` | **AI assignment reader**: reads a blank assignment, fills in the settings automatically with quoted evidence |
+| `reader.py` | **SI assignment reader**: reads a blank assignment, fills in the settings automatically with quoted evidence |
 | `recommender.py` | **Suggestions**: tries every change and ranks them for one class |
-| `rewriter.py` | **AI rewrite**: rewrites with the teacher's chosen changes, solves every problem 3 times, flags, makes the Word file |
+| `rewriter.py` | **SI rewrite**: rewrites with the teacher's chosen changes, solves every problem 3 times, flags, makes the Word file |
 | `math_check.py` | **The program's own math check** (SymPy): substitutes answers back in, recomputes slopes, intercepts, lines |
 | `grouping.py` | **Versions**: 1–4 groups per assignment, fairness table |
 | `classroom.py` | 3D room, desks (20–30), seating chart, seating by version or preferential seating |
 | `teacher_profile.py` | Teacher setup lessons and learning from accepted/declined suggestions (`teacher_profile.json`) |
-| `naep_rate.py` | AI rates released NAEP questions; you type only the real percent correct |
+| `naep_rate.py` | SI rates released NAEP questions; you type only the real percent correct |
 | `validate.py` | Evidence report: realistic students, NAEP test, AI reader consistency, fairness, version fairness, learning gains |
 | `validate_gains.py` | Learning-gain check against ASSISTments experiments |
 | `main.py` | Runs everything from the terminal; settings at the top |
@@ -109,7 +109,7 @@ choose **Open Preview** (or use tab 7 in the app).
   knowledge, the ±40% "uncertainty". Reading load, vocabulary and math load are now flags.
 - **Setup follows the flowchart** (sidebar): teacher name (lesson bank) → public/independent → subject → grade(s),
   math course and Common Core domain → assignment type, time, "has this been taught?". Custom assignment types:
-  the AI drafts criteria, the teacher edits them.
+  the SI drafts criteria, the teacher edits them.
 - **Teacher view**: desks colored by predicted-correct band, fictitious names marked "synthetic", ⚑ flags for
   IEP/504/EL, desk lookup with the school's style of scores, plans, and a running general score. The profile view
   (traits, misconceptions) is gone.
@@ -117,10 +117,10 @@ choose **Open Preview** (or use tab 7 in the app).
 
 ## What changed in version 3
 
-- **No approval form.** The AI fills in the settings automatically; the teacher sees one line and may fix anything.
+- **No approval form.** The SI fills in the settings automatically; the teacher sees one line and may fix anything.
   The teacher-ratings test (`validation/teacher_ratings.csv`) was removed. Teacher-in-the-loop now means
   **choosing which changes to make**.
-- **AI rewrite with checks and a Word download** (tab 4), with an optional teacher answer key.
+- **SI rewrite with checks and a Word download** (tab 4), with an optional teacher answer key.
 - **Versions and seating** (tab 5).
 - **Teacher setup** and learning from accepted/declined suggestions (tab 6).
 - **Any subject.** Subject packs, plus a general layer: technical vocabulary (hurts English learners and weaker
@@ -143,20 +143,20 @@ choose **Open Preview** (or use tab 7 in the app).
 - "Algebra 1" is now shown as **Math**.
 - **Word files (.docx)** can be uploaded as assignments and answer keys (text and tables; pictures aren't read).
 - History, English and world-language rewrites use **plain text** (no math codes); the "$ signs" label only shows for
-  math subjects. Codes the AI sometimes writes (R\\'{e}gime, \\u201c) are turned into real characters.
+  math subjects. Codes the SI sometimes writes (R\\'{e}gime, \\u201c) are turned into real characters.
 - **Multiple-choice answers** are compared by letter, so "C" and "C. 1st Estate: Clergy" now count as the same answer.
 - **Spelling:** the AI is told to check spelling and accents, and the program lists possible misspellings (English,
   French, German, Italian, Portuguese). Spanish and Latin get a "please proofread" note instead.
 
 ## What changed in version 3.1
 
-- **Grade level** in the sidebar (6–12). The AI judges "grade-level" difficulty for that grade, reading load is
+- **Grade level** in the sidebar (6–12). The SI judges "grade-level" difficulty for that grade, reading load is
   scored relative to it, and rewrites are written for it. The made-up students don't change with the grade.
 - **Math and science look right in the Word file.** The AI writes math in LaTeX between dollar signs; `mathtext.py`
   turns it into real Word equations (stacked fractions, exponents, subscripts, roots, chemical formulas).
 - **Graph grids are kept.** If the original has coordinate grids, the revision gets at least as many, drawn like the
   original (two problems per row). The app warns if a revision ever has fewer.
-- **Hints can't give away answers.** The AI is told not to, and the program flags any hint that contains the answer.
+- **Hints can't give away answers.** The SI is told not to, and the program flags any hint that contains the answer.
   Hints can be edited in the "Fix flagged problems" form.
 - Problems keep their original numbers.
 
@@ -166,7 +166,7 @@ Rule: every number that changes a prediction is **cited** (published source) or 
 data). Everything else was **removed** or is only a **flag**. All values and sources are in `calibration.py`;
 the team explanation is `MIRROR_v4_how_it_works.docx`.
 
-1. **The AI picks a difficulty level 1–5** from the subject's rubric and must quote the hardest typical problem.
+1. **The SI picks a difficulty level 1–5** from the subject's rubric and must quote the hardest typical problem.
 2. **Each level is a real NAEP difficulty.** The 70 NAEP 2022 Grade 8 algebra items were split into five equal
    groups by difficulty (b); levels 1–5 are the medians: −0.92, −0.20, 0.43, 1.03, 1.46.
 3. **Each student has a hidden level** in math and reading (0 = national average for their grade). Group gaps are
@@ -185,29 +185,29 @@ the team explanation is `MIRROR_v4_how_it_works.docx`.
 **Race and gender are never used to make predictions or names.** They are used only to check fairness.
 Fictitious names come from the U.S. Census 1990 name files, chosen at random and independent of every other trait.
 
-## AI assignment reader
+## SI assignment reader
 
 1. You need an API key from **Google Gemini** (aistudio.google.com → Get API key) or **Anthropic**
    (console.anthropic.com). Paste it in the app's sidebar; it is saved in `gemini_api_key.txt` or `api_key.txt`,
    and `.gitignore` keeps both off GitHub. If both are saved, Gemini is used.
 2. Rules built in: the subject's written rubric; allowed values only; every answer needs an exact quote or it
-   becomes "unknown"; the program rejects quotes that aren't really in the assignment; the AI reads twice and
+   becomes "unknown"; the program rejects quotes that aren't really in the assignment; the SI reads twice and
    disagreements are flagged; reading load is computed by the program; a setting without a verified answer gets a
-   stated default and is flagged; the AI's answers and any teacher fix are logged in `reader_log.csv`; the AI never
+   stated default and is flagged; the SI's answers and any teacher fix are logged in `reader_log.csv`; the SI never
    sees student information.
 
-## AI rewrite: how problems are checked
+## SI rewrite: how problems are checked
 
-1. The AI rewrites with **only** the changes you ticked, and writes an answer key. For each math problem it also
+1. The SI rewrites with **only** the changes you ticked, and writes an answer key. For each math problem it also
    writes a small check the program can verify (for example, "solve 3(x − 2) = 2x + 4").
-2. Three separate AI calls solve every problem **without** the key.
+2. Three separate SI calls solve every problem **without** the key.
 3. `math_check.py` checks the key with exact algebra (substitutes the solution back in, recomputes slopes and
    intercepts, tests that a line passes through the given points). It also rejects a check whose numbers are not in
    the printed problem.
 4. A problem is **flagged** if any solution disagrees with the key, the program's check fails, or the answer differs
    from your own key. Open-ended problems (explanations, graphs) are listed for you to read.
 
-This reduces errors but cannot guarantee zero: three AI solutions can share the same mistake, and the program can't
+This reduces errors but cannot guarantee zero: three SI solutions can share the same mistake, and the program can't
 check open-ended problems. That is why the download is locked until you confirm you checked it.
 
 ## NAEP test: does the twin predict real question difficulty?
@@ -264,8 +264,8 @@ Read each source before citing it. None of them gives MIRROR's exact numbers exc
 ## Privacy and safety
 
 - All students are synthetic. No student records, surveys, or student work are collected.
-- The AI reads only blank assignments and the teacher's optional answer key.
-- AI-rewritten assignments are checked three ways and must be confirmed by the teacher before download.
+- The SI reads only blank assignments and the teacher's optional answer key.
+- SI-rewritten assignments are checked three ways and must be confirmed by the teacher before download.
 - Real student data must never be added to this folder. If a future pilot uses classroom results, it must be
   de-identified (pseudonymous, not anonymous), covered by a school agreement, consented, and follow FERPA and
   school policy.

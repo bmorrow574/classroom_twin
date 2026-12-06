@@ -111,6 +111,107 @@
         }
       ],
       "note": ""
+    },
+    {
+      "date": "2026-12-05T09:58:04",
+      "assignment": "Linear Forms and Graphing Lines Review Worksheet (1) (2)",
+      "decisions": [
+        {
+          "setting": "difficulty",
+          "change": "Make the problems one level easier (difficulty 3 \u2192 2)",
+          "accepted": true
+        },
+        {
+          "setting": "feedback",
+          "change": "Give immediate feedback (auto-check or check each answer in class)",
+          "accepted": true
+        },
+        {
+          "setting": "group_work",
+          "change": "Have students work with a partner or group",
+          "accepted": true
+        },
+        {
+          "setting": "scaffolded",
+          "change": "Add scaffolding (hints, break problems into smaller steps)",
+          "accepted": false
+        },
+        {
+          "setting": "worked_examples",
+          "change": "Add a worked example before the problems",
+          "accepted": false
+        },
+        {
+          "setting": "glossary",
+          "change": "Add a word bank / glossary of the technical terms",
+          "accepted": false
+        }
+      ],
+      "note": ""
+    },
+    {
+      "date": "2026-12-05T11:25:26",
+      "assignment": "Linear Forms and Graphing Lines Review Worksheet (1) (4)",
+      "decisions": [
+        {
+          "setting": "difficulty",
+          "change": "Make the problems one level easier (difficulty 3 \u2192 2)",
+          "accepted": true
+        },
+        {
+          "setting": "feedback",
+          "change": "Give immediate feedback (auto-check or check each answer in class)",
+          "accepted": true
+        },
+        {
+          "setting": "group_work",
+          "change": "Have students work with a partner or group",
+          "accepted": true
+        },
+        {
+          "setting": "worked_examples",
+          "change": "Add a worked example before the problems",
+          "accepted": false
+        },
+        {
+          "setting": "glossary",
+          "change": "Add a word bank / glossary of the technical terms",
+          "accepted": false
+        }
+      ],
+      "note": ""
+    },
+    {
+      "date": "2026-12-05T11:35:43",
+      "assignment": "Linear Forms and Graphing Lines Review Worksheet (1) (5)",
+      "decisions": [
+        {
+          "setting": "difficulty",
+          "change": "Make the problems one level easier (difficulty 3 \u2192 2)",
+          "accepted": true
+        },
+        {
+          "setting": "feedback",
+          "change": "Give immediate feedback (auto-check or check each answer in class)",
+          "accepted": true
+        },
+        {
+          "setting": "group_work",
+          "change": "Have students work with a partner or group",
+          "accepted": false
+        },
+        {
+          "setting": "worked_examples",
+          "change": "Add a worked example before the problems",
+          "accepted": false
+        },
+        {
+          "setting": "glossary",
+          "change": "Add a word bank / glossary of the technical terms",
+          "accepted": false
+        }
+      ],
+      "note": ""
     }
   ],
   "skipped_setup": false
