@@ -280,6 +280,24 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     else:
         st.caption("Using your answer key for this assignment.")
 
+    lesson_notes = reader.notes_text(base.name)
+    if not lesson_notes:
+        up_notes = st.file_uploader("Your notes for this lesson (optional). The SI keeps the rewrite consistent "
+                                    "with them.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
+                                    key=f"{key}_notesup")
+        if up_notes is not None and st.button("Use these notes", key=f"{key}_notesbtn"):
+            UPLOAD_DIR.mkdir(exist_ok=True)
+            path = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
+            path.write_bytes(up_notes.getvalue())
+            try:
+                text, _ = reader.get_text(path, ask_ai())
+                reader.save_notes_text(base.name, text)
+                st.rerun()
+            except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
+                st.error(f"Could not read your notes: {e}")
+    else:
+        st.caption("Using your lesson notes for this assignment.")
+
     run_key = f"rw_{key}"
     sig = (base.name, tuple(changes), version_label, extra_note)
     if st.button("Rewrite with SI and check every problem", type="primary", key=f"{key}_go",
@@ -292,7 +310,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             with st.spinner("Rewriting, then solving every problem three times and checking the math…"):
                 res = rewriter.check_rewrite(src, base.subject, changes, ask_ai(), teacher_key, notes,
                                              f"{version_label} version" if version_label else "", base.grade,
-                                             base.language)
+                                             base.language, lesson_notes)
             st.session_state[run_key] = dict(sig=sig, res=res)
         except (reader.ReaderError, rewriter.RewriteError) as e:
             st.error(str(e))
@@ -555,16 +573,32 @@ with tab_upload:
                 "You don't have to rate anything. Change the subject in the sidebar.")
     up = st.file_uploader("Assignment file", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_assign")
     up_key = st.file_uploader("Answer key (optional)", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_key",
-                              help="Used later when the SI rewrites this assignment. If you skip it, the SI writes "
-                                   "the answer key and every answer is checked.")
+                              help="The SI reads it with the assignment, and uses it again when it rewrites this "
+                                   "assignment. If you skip it, the SI writes the answer key and every answer is checked.")
+    up_notes = st.file_uploader("Teacher notes for this lesson (optional)",
+                                type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_notes",
+                                help="Lesson plan, goals, what students already know, or what you want the SI to keep "
+                                     "in mind. The SI reads it with the assignment and the key. It is background only: "
+                                     "every setting must still be backed by a quote from the assignment itself.")
     if up is not None and st.button("Read it", type="primary"):
         UPLOAD_DIR.mkdir(exist_ok=True)
         path = UPLOAD_DIR / Path(up.name).name
         path.write_bytes(up.getvalue())
         try:
             caller = ask_ai()
+            key_txt = notes_txt = None
+            if up_key is not None:
+                with st.spinner("Reading your answer key…"):
+                    kpath = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
+                    kpath.write_bytes(up_key.getvalue())
+                    key_txt = reader.get_text(kpath, caller)[0]
+            if up_notes is not None:
+                with st.spinner("Reading your lesson notes…"):
+                    npath = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
+                    npath.write_bytes(up_notes.getvalue())
+                    notes_txt = reader.get_text(npath, caller)[0]
             with st.spinner("Reading the assignment twice and checking every answer against the page…"):
-                result = reader.analyze(path, caller, subject, int(grade), language)
+                result = reader.analyze(path, caller, subject, int(grade), language, key_txt, notes_txt)
                 final, flags = reader.auto_settings(result)
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)
@@ -572,12 +606,12 @@ with tab_upload:
                     saved = replace(saved, teacher=teacher.strip(), criteria=custom_criteria.strip(),
                                     assignment_type=a_type)
                     saved.to_json(reader.APPROVED_DIR / f"{reader._slug(saved.name)}.json")
-                if up_key is not None:
-                    kpath = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
-                    kpath.write_bytes(up_key.getvalue())
-                    reader.save_key_text(name, reader.get_text(kpath, caller)[0])
+                if key_txt:
+                    reader.save_key_text(saved.name, key_txt)
+                if notes_txt:
+                    reader.save_notes_text(saved.name, notes_txt)
             st.session_state["last_read"] = dict(result=result, final=final, flags=flags, name=saved.name,
-                                                 file=path.name, has_key=up_key is not None)
+                                                 file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt))
             st.session_state["pending_select"] = saved.name
             st.rerun()
         except ValueError as e:
@@ -594,7 +628,10 @@ with tab_upload:
         st.markdown(f'<div class="mirror-read"><b>SI read this as:</b> {reader.summary_line(lr["final"])}</div>',
                     unsafe_allow_html=True)
         st.caption(f"Read from {lr['file']} via {lr['result']['how']}. Saved — it is already in every assignment "
-                   f"list." + (" Your answer key was saved with it." if lr.get("has_key") else ""))
+                   f"list." + {(True, True): " The SI also read your answer key and lesson notes, and both were saved with it.",
+                              (True, False): " The SI also read your answer key, and it was saved with it.",
+                              (False, True): " The SI also read your lesson notes, and they were saved with it.",
+                              (False, False): ""}[(bool(lr.get("has_key")), bool(lr.get("has_notes")))])
         if lr["flags"]:
             st.warning("Worth a look:\n\n" + "\n".join(f"- {f}" for f in lr["flags"]))
         with st.expander("Fix a setting (optional)", expanded=bool(lr["flags"])):

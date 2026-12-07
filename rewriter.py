@@ -102,7 +102,7 @@ def fix_latex_escapes(raw: str) -> str:
 
 def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], answer_key: str | None = None,
                          teacher_notes: list[str] | None = None, version_note: str = "", grade: int = 9,
-                         language: str = "") -> str:
+                         language: str = "", lesson_notes: str | None = None) -> str:
     pk = subjects.pack(subject)
     if pk.get("math_notation", True):
         format_part = (
@@ -128,6 +128,9 @@ def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], a
                 f"into \"original_key_answer\"):\n<<<\n{answer_key}\n>>>\n" if answer_key else "")
     notes_part = ("\nTHIS TEACHER'S PREFERENCES (from their past choices; follow them unless they conflict with "
                   "the changes):\n" + "\n".join(f"- {n}" for n in teacher_notes[-8:]) + "\n") if teacher_notes else ""
+    lesson_part = (f"\nTEACHER'S NOTES FOR THIS LESSON (what the lesson covers and what the teacher wants; keep "
+                   f"the revision consistent with them unless they conflict with the changes):\n<<<\n{lesson_notes}"
+                   f"\n>>>\n" if lesson_notes else "")
     grids = detect_grids(original_text)
     grid_part = (f"\nGRAPH GRIDS: the original gives students {grids['count']} coordinate grid(s) "
                  f"(x from {grids['xmin']} to {grids['xmax']}, y from {grids['ymin']} to {grids['ymax']}). Every problem "
@@ -160,7 +163,7 @@ How to carry out common changes:
 
 SPELLING AND LANGUAGE
 - Check spelling, grammar and punctuation carefully. Keep names, places and accented letters exactly right.{lang_rule}
-{grid_part}{version_part}{notes_part}{key_part}
+{grid_part}{version_part}{notes_part}{lesson_part}{key_part}
 FOR EVERY PROBLEM give "answer" (the correct final answer, short) and a "check" the program can verify with algebra.
 Check kinds: {kinds}.
   solve:        {{"kind": "solve", "equations": ["3(x - 2) = 2x + 4"]}}   (answer like "x = 10")
@@ -242,9 +245,9 @@ def _problems(rw: dict) -> list[dict]:
 
 def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer_key: str | None = None,
             teacher_notes: list[str] | None = None, version_note: str = "", grade: int = 9,
-            language: str = "") -> dict:
+            language: str = "", lesson_notes: str | None = None) -> dict:
     prompt = build_rewrite_prompt(original_text, subject, changes, answer_key, teacher_notes, version_note, grade,
-                                  language)
+                                  language, lesson_notes)
     for attempt in range(2):
         rw = normalize(reader.parse_json(fix_latex_escapes(ask_ai([{"type": "text", "text": prompt}]))))
         if _problems(rw):
@@ -291,6 +294,7 @@ def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer
     rw["subject"] = subjects.canonical(subject)
     rw["version_note"] = version_note
     rw["used_teacher_key"] = bool(answer_key)
+    rw["used_lesson_notes"] = bool(lesson_notes)
     rw["grade"] = grade
     return rw
 
@@ -470,9 +474,10 @@ def spelling_issues(rw: dict, original_text: str, language: str = "") -> tuple[l
 
 
 def check_rewrite(original_text, subject, changes, ask_ai, answer_key=None, teacher_notes=None,
-                  version_note="", grade: int = 9, language: str = "") -> dict:
+                  version_note="", grade: int = 9, language: str = "", lesson_notes=None) -> dict:
     """Everything in one call: rewrite, solve three times, check. Returns dict(rewrite, checks, counts)."""
-    rw = rewrite(original_text, subject, changes, ask_ai, answer_key, teacher_notes, version_note, grade, language)
+    rw = rewrite(original_text, subject, changes, ask_ai, answer_key, teacher_notes, version_note, grade, language,
+                 lesson_notes)
     rw["spelling"], rw["spelling_note"] = spelling_issues(rw, original_text, language)
     solves = solve_three_times(rw, ask_ai)
     checks = check_all(rw, solves)

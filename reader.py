@@ -348,7 +348,8 @@ def reading_stats(text: str, grade: int = 9) -> dict:
 # Asking the AI and checking its answers
 # ---------------------------------------------------------------------------
 
-def build_prompt(text: str, subject: str = "math", grade: int = 9, language: str = "") -> str:
+def build_prompt(text: str, subject: str = "math", grade: int = 9, language: str = "",
+                 answer_key: str | None = None, lesson_notes: str | None = None) -> str:
     pk = subjects.pack(subject)
     wanted = settings_for(subject)
     diff = "\n".join(f"  {k}: {v}" for k, v in difficulty_rubric(subject).items())
@@ -402,6 +403,17 @@ item_type: "mc" if the problems are multiple choice, otherwise "open".""")
     body = ",\n ".join(f'"{k}": {shape[k]}' for k in wanted)
     parts.append("Reply with JSON only, in exactly this shape:\n{" + body + "}")
     parts.append(f"ASSIGNMENT\n<<<\n{text}\n>>>")
+    if answer_key or lesson_notes:
+        # Background only. Quotes are still checked against the ASSIGNMENT text alone (check_read),
+        # so nothing in the key or the notes can be used as evidence.
+        parts.append("BACKGROUND FROM THE TEACHER (use it to understand what the problems ask and what the lesson "
+                     "covers. Rate only the assignment students will see. Every quote must come from ASSIGNMENT "
+                     "above, never from this background. The teacher's answer key is not given to students, so it "
+                     "does not count as feedback.)")
+        if answer_key:
+            parts.append(f"TEACHER'S ANSWER KEY\n<<<\n{answer_key}\n>>>")
+        if lesson_notes:
+            parts.append(f"TEACHER'S NOTES FOR THIS LESSON\n<<<\n{lesson_notes}\n>>>")
     return "\n\n".join(parts)
 
 
@@ -548,27 +560,29 @@ def write_log(rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def analyze(path: Path, ask_ai, subject: str = "math", grade: int = 9, language: str = "") -> dict:
+def analyze(path: Path, ask_ai, subject: str = "math", grade: int = 9, language: str = "",
+            answer_key: str | None = None, lesson_notes: str | None = None) -> dict:
     """Get the text, compute reading load, read twice with AI, check everything.
     Returns dict(text, how, stats, subject, combined)."""
     subject = subjects.canonical(subject)
     text, how = get_text(path, ask_ai)
     if len(text.split()) < 5:
         raise ReaderError(f"{path.name}: almost no text found.")
-    return analyze_text(text, how, ask_ai, subject, grade, language)
+    return analyze_text(text, how, ask_ai, subject, grade, language, answer_key, lesson_notes)
 
 
-def analyze_text(text: str, how: str, ask_ai, subject: str = "math", grade: int = 9, language: str = "") -> dict:
+def analyze_text(text: str, how: str, ask_ai, subject: str = "math", grade: int = 9, language: str = "",
+                 answer_key: str | None = None, lesson_notes: str | None = None) -> dict:
     stats = reading_stats(text, grade)
     if subject == "world_language":
         # The reading-level formula only works for English, so it isn't used on target-language text.
         stats = dict(stats, reading_load=2, grade_level=None,
                      note="not computed for world-language text (set to 2; fix it in tab 1 if needed)")
-    prompt = build_prompt(text, subject, grade, language)
+    prompt = build_prompt(text, subject, grade, language, answer_key, lesson_notes)
     reads = [check_read(parse_json(ask_ai([{"type": "text", "text": prompt}])), text, subject)
              for _ in range(2)]
     return dict(text=text, how=how, stats=stats, subject=subject, grade=grade, language=language,
-                combined=combine_reads(*reads))
+                used_key=bool(answer_key), used_notes=bool(lesson_notes), combined=combine_reads(*reads))
 
 
 def auto_settings(result: dict) -> tuple[dict, list[str]]:
@@ -694,7 +708,7 @@ def apply_fix(old_name: str, new_name: str, file_name: str, result: dict, ai_fin
     if new_slug != old_slug:
         if (APPROVED_DIR / f"{new_slug}.json").exists():
             raise ValueError(f"An assignment named “{new_name}” already exists.")
-        for ext in (".source.txt", ".key.txt"):
+        for ext in (".source.txt", ".key.txt", ".notes.txt"):
             src = APPROVED_DIR / f"{old_slug}{ext}"
             if src.exists():
                 src.rename(APPROVED_DIR / f"{new_slug}{ext}")
@@ -717,6 +731,17 @@ def save_key_text(a_name: str, text: str) -> None:
 
 def key_text(a_name: str) -> str | None:
     p = APPROVED_DIR / f"{_slug(a_name)}.key.txt"
+    return p.read_text() if p.exists() else None
+
+
+def save_notes_text(a_name: str, text: str) -> None:
+    """The teacher's notes for this lesson, saved next to the assignment."""
+    APPROVED_DIR.mkdir(exist_ok=True)
+    (APPROVED_DIR / f"{_slug(a_name)}.notes.txt").write_text(text)
+
+
+def notes_text(a_name: str) -> str | None:
+    p = APPROVED_DIR / f"{_slug(a_name)}.notes.txt"
     return p.read_text() if p.exists() else None
 
 
