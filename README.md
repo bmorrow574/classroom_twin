@@ -8,7 +8,62 @@ problem is checked before the teacher can download it.
 **No student data is used anywhere.** All students are made up (synthetic). The only real data are public,
 aggregate test results (NAEP), published experiment results (ASSISTments, once coded), and blank assignments.
 
-## Teacher app (start here)
+## Get started (teachers, first time)
+
+You don't need to install anything. MIRROR runs in your web browser.
+
+**What you need**
+- The MIRROR link: **https://mirror-1twy.onrender.com**
+- The **team password**. The project lead gives it to you in person or by message. It is never written in this repository.
+- A **blank** assignment you have used with a class: a PDF, Word file, screenshot or text file. Its answer key and
+  your lesson notes are optional but help. Leave out student names and any student work.
+
+**Step 1: Sign in.** Open the link and type the team password.
+
+**Step 2: Tell MIRROR who you are.** In the dark sidebar on the left, under **1 · You**, type your name. Type it the
+same way every time (for example, always "Ms. Rivera"). Your assignments, preferences and seating chart are saved
+under that name, separately from other teachers'.
+
+**Step 3: Describe your class.** Still in the sidebar:
+- **2 · School:** pick your school type.
+- **3 · Subject:** tick **Subjects you teach** (you can pick more than one), then pick this assignment's subject.
+- **4 · Class:** pick the grade and the number of students. The students are made up (synthetic). MIRROR never asks
+  for real student information.
+- **5 · This lesson:** optional. Describe the lesson and the time allowed.
+
+**Step 4: Upload your assignment (tab 1 · Assignment).** Add three files:
+1. **Assignment file** (required): the blank student copy.
+2. **Answer key** (optional): if you add one, the SI keeps your answers when it rewrites and flags any difference.
+3. **Teacher notes for this lesson** (optional): your lesson plan, goals, what students already know, or anything the
+   SI should keep in mind.
+
+Click **Read it**. The SI reads all three, then fills in the assignment's settings, such as difficulty, steps and
+vocabulary. It takes about a minute. You don't rate anything. If a line under "Worth a look" seems wrong, open
+**Fix a setting** and change it.
+
+**Step 5: See the predictions (tab 2 · Predictions).** MIRROR shows how a class like yours is likely to do, which
+synthetic students may struggle, and why. Open **"What do these numbers mean?"** if anything is unclear.
+
+**Step 6: Try changes (tabs 3 and 4).**
+- **3 · Change and re-test:** change one setting yourself and compare.
+- **4 · Suggestions and rewrite:** click **Find the best changes**, tick the ones you want, then **Rewrite with SI and
+  check every problem**. Read the new version and its answer key, tick **"I read the new assignment…"**, and
+  download the Word file.
+
+**Step 7 (optional): Versions and seating (tab 5).** Split the assignment into 2–4 versions for different groups and
+choose a seating plan.
+
+**Step 8 (optional): Teacher setup (tab 6).** Ten one-minute practice lessons teach MIRROR your preferences, so later
+rewrites follow your habits.
+
+**Good to know**
+- MIRROR suggests; **you decide**. Always read a rewritten assignment before you use it with students.
+- The SI can make mistakes. Every answer it gives must be backed by a quote from your assignment, and every math
+  problem in a rewrite is solved three times and checked. Read anything flagged.
+- If the page says Gemini is busy, wait a minute and try again.
+- Questions or problems: contact the project lead, Barbara Morrow.
+
+## Run it on your own computer (project lead)
 
 ```
 cd ~/Desktop/Agents/PSIC_26_27/classroom_twin
@@ -22,9 +77,10 @@ click in the terminal and press **Control + C**.
 - **Sidebar:** the grade (6–12), the subject you teach (Algebra 1, engineering, computer science, science, history, English), the kind
   of class (typical, high-need, advanced), the number of students, and a class number for a different random class.
   Paste your Gemini (or Anthropic) API key once; it is saved on your computer only.
-- **1 · Assignment:** upload a blank PDF, screenshot, or text file (and, if you like, your answer key) and click
-  **Read it**. The SI reads it twice, checks every answer against the page, and fills in the settings
-  automatically. You see one line — "SI read this as …" — and anything worth a look. Fixing a setting is optional.
+- **1 · Assignment:** upload a blank PDF, Word file, screenshot, or text file (and, if you like, your answer key
+  and your notes for the lesson) and click **Read it**. The SI reads the key and notes first as background, then
+  reads the assignment twice, checks every answer against the assignment itself (never the key or notes), and fills
+  in the settings automatically. You see one line — "SI read this as …" — and anything worth a look. Fixing a setting is optional.
   **Teachers never rate assignments.**
 - **2 · Predictions:** class summary, a **"What do these numbers mean?"** panel, the 3D classroom colored by
   predicted gain, the students who need attention first, every student with reasons, a fairness check (support
