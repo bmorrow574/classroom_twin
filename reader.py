@@ -703,8 +703,12 @@ def unique_name(name: str) -> str:
 def apply_fix(old_name: str, new_name: str, file_name: str, result: dict, ai_final: dict,
               new_final: dict) -> Assignment:
     """Save the teacher's optional fix: rewrite the saved assignment and log what changed."""
-    a = Assignment(name=new_name, **new_final)               # raises ValueError if a value is not allowed
     old_slug, new_slug = _slug(old_name), _slug(new_name)
+    old_path = APPROVED_DIR / f"{old_slug}.json"
+    if old_path.exists():                                    # keep whose assignment it is (and its lesson details)
+        prev = Assignment.from_json(old_path)
+        new_final = {**{k: getattr(prev, k) for k in ("teacher", "criteria", "assignment_type")}, **new_final}
+    a = Assignment(name=new_name, **new_final)               # raises ValueError if a value is not allowed
     if new_slug != old_slug:
         if (APPROVED_DIR / f"{new_slug}.json").exists():
             raise ValueError(f"An assignment named “{new_name}” already exists.")

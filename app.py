@@ -92,6 +92,9 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 hosting.require_team_password(st)      # online: nothing below shows until the team password is typed
+DEMO = hosting.is_demo(st)              # a demo visitor: no password, own uploads only, limited SI uses
+if DEMO:
+    UPLOAD_DIR = Path("uploads") / "demo"
 
 
 # ---------------------------------------------------------------------------
@@ -115,8 +118,10 @@ def library() -> dict[str, Assignment]:
     items = {}
     me = st.session_state.get("teacher", "").strip()
     for a in load_approved():
-        if not a.teacher or a.teacher == me:
+        if a.teacher == me or (not a.teacher and not DEMO):
             items[a.name] = a
+    if DEMO:                                       # demo visitors work only with what they upload
+        return items
     for a in [samples.ORIGINAL, samples.REVISED] + samples.OTHER_ASSIGNMENTS:
         items.setdefault(a.name, a)
     return items
@@ -263,7 +268,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 "assignment in **1 · Assignment** to rewrite it.")
         return
     teacher_key = reader.key_text(base.name)
-    if not teacher_key:
+    if not teacher_key and not DEMO:
         up_key = st.file_uploader("Your answer key for the original (optional). If you add one, the SI keeps your "
                                   "answers and any difference is flagged.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                   key=f"{key}_keyup")
@@ -281,7 +286,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         st.caption("Using your answer key for this assignment.")
 
     lesson_notes = reader.notes_text(base.name)
-    if not lesson_notes:
+    if not lesson_notes and not DEMO:
         up_notes = st.file_uploader("Your notes for this lesson (optional). The SI keeps the rewrite consistent "
                                     "with them.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                     key=f"{key}_notesup")
@@ -300,8 +305,10 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
 
     run_key = f"rw_{key}"
     sig = (base.name, tuple(changes), version_label, extra_note)
+    if DEMO:
+        st.caption(f"Demo: a rewrite uses 1 SI use. You have {hosting.demo_uses_left(st)} left.")
     if st.button("Rewrite with SI and check every problem", type="primary", key=f"{key}_go",
-                 disabled=not changes):
+                 disabled=not changes) and hosting.demo_can_use_si(st):
         profile = tp.load(st.session_state.get("teacher", ""))
         notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
         if offered is not None:
@@ -312,6 +319,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                                              f"{version_label} version" if version_label else "", base.grade,
                                              base.language, lesson_notes)
             st.session_state[run_key] = dict(sig=sig, res=res)
+            hosting.demo_spend_si(st)
         except (reader.ReaderError, rewriter.RewriteError) as e:
             st.error(str(e))
         except Exception as e:          # noqa: BLE001 — network problems, API errors, unexpected replies
@@ -369,7 +377,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                                   cc[1].text_area("Hint (leave empty for none)", prob.get("hint", ""),
                                                   key=f"{key}_h{x['id']}", height=80),
                                   cc[2].text_input("Answer", x["answer"], key=f"{key}_a{x['id']}"))
-            if st.form_submit_button("Re-check"):
+            if st.form_submit_button("Re-check" + (" (uses 1 SI use)" if DEMO else "")) and hosting.demo_can_use_si(st):
                 for sec in rw["sections"]:
                     for p in sec["problems"]:
                         if p["id"] in edits:
@@ -379,6 +387,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                     solves = rewriter.solve_three_times(rw, ask_ai())
                     res["checks"] = rewriter.check_all(rw, solves)
                     res["counts"] = {k: sum(c["status"] == k for c in res["checks"]) for k in ("ok", "flag", "teacher")}
+                hosting.demo_spend_si(st)
                 st.rerun()
 
     with st.expander("Read the new assignment"):
@@ -417,9 +426,10 @@ CC_DOMAINS = {
 
 with st.sidebar:
     st.markdown("### 1 · You")
-    teacher = st.text_input("Teacher name", key="teacher", placeholder="e.g. Ms. Rivera",
-                            help="Your saved assignments (lesson bank), preferences and seating chart are kept "
-                                 "under this name. Type it the same way every time.")
+    teacher = st.text_input("Teacher name", key="teacher", placeholder="e.g. Ms. Rivera", disabled=DEMO,
+                            help="Demo visitors get a name automatically, so your uploads stay private to you."
+                            if DEMO else "Your saved assignments (lesson bank), preferences and seating chart are "
+                                         "kept under this name. Type it the same way every time.")
     st.markdown("### 2 · School")
     school_type = st.selectbox("School type", list(cal.SCHOOL_TYPES), key="school_type",
                                format_func=lambda k: cal.SCHOOL_TYPES[k]["label"],
@@ -480,9 +490,10 @@ with st.sidebar:
     custom_criteria = ""
     if a_type == "Custom":
         custom_desc = st.text_input("Describe the assignment type", key="custom_desc")
-        if st.button("Draft criteria with SI", disabled=not custom_desc.strip()):
+        if st.button("Draft criteria with SI", disabled=not custom_desc.strip()) and hosting.demo_can_use_si(st):
             try:
                 st.session_state["custom_criteria"] = reader.draft_criteria(custom_desc, subject, int(grade), ask_ai())
+                hosting.demo_spend_si(st)
             except Exception as e:          # noqa: BLE001
                 st.error(f"The SI could not be reached: {e}")
         custom_criteria = st.text_area("Criteria (edit, then they are saved with the assignment)",
@@ -548,6 +559,14 @@ st.markdown(f"""<div class="mirror-head"><div class="word">MIRR<span>O</span>R</
             unsafe_allow_html=True)
 if "flash" in st.session_state:
     st.success(st.session_state.pop("flash"))
+if DEMO:
+    st.info(f"**Demo** · {hosting.demo_uses_left(st)} of {hosting.DEMO_USES} SI uses left · all students are "
+            "synthetic · upload blank assignments only (no student names or work) · your uploads are private to "
+            f"you and deleted after {hosting.DEMO_KEEP_HOURS} hours.\n\n"
+            "**How to try it:** 1) In the sidebar, pick the subject and grade. 2) In **1 · Assignment**, upload a "
+            "blank assignment (and its answer key and your lesson notes, if you like) and click **Read it**. "
+            "3) See **2 · Predictions**. 4) In **4 · Suggestions and rewrite**, click **Find the best changes**, "
+            "tick the ones you want, and rewrite it with the SI.")
 
 TAB_NAMES = ["1 · Assignment", "2 · Predictions", "3 · Change and re-test", "4 · Suggestions and rewrite",
              "5 · Versions and seating", "6 · Teacher setup"]
@@ -580,7 +599,9 @@ with tab_upload:
                                 help="Lesson plan, goals, what students already know, or what you want the SI to keep "
                                      "in mind. The SI reads it with the assignment and the key. It is background only: "
                                      "every setting must still be backed by a quote from the assignment itself.")
-    if up is not None and st.button("Read it", type="primary"):
+    if DEMO:
+        st.caption(f"Demo: reading an assignment uses 1 SI use. You have {hosting.demo_uses_left(st)} left.")
+    if up is not None and st.button("Read it", type="primary") and hosting.demo_can_use_si(st):
         UPLOAD_DIR.mkdir(exist_ok=True)
         path = UPLOAD_DIR / Path(up.name).name
         path.write_bytes(up.getvalue())
@@ -613,6 +634,7 @@ with tab_upload:
             st.session_state["last_read"] = dict(result=result, final=final, flags=flags, name=saved.name,
                                                  file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt))
             st.session_state["pending_select"] = saved.name
+            hosting.demo_spend_si(st)
             st.rerun()
         except ValueError as e:
             st.error(f"The SI's reading could not be used: {e}")
@@ -654,6 +676,12 @@ with tab_upload:
                                 "Quote from the page": r["evidence"], "Note": r["note"]}
                                for s, r in lr["result"]["combined"].items()])
             st.dataframe(ev, hide_index=True, width="stretch")
+
+if DEMO and not names:
+    for _t in (tab_predict, tab_change, tab_suggest, tab_versions, tab_setup):
+        with _t:
+            st.info("Upload a blank assignment in **1 · Assignment** first. This tab uses it.")
+    st.stop()
 
 # ---------------------------------------------------------------------------
 # Tab 2: predictions
