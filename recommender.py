@@ -103,11 +103,13 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
         version 4 (no published size), so they cannot be ranked.
     """
     ch: list[Change] = []
+    w = subjects.words(a.subject)
     if not a.scaffolded:
-        ch.append(Change("scaffolded", "Add scaffolding (hints, break problems into smaller steps)",
-                         {"scaffolded": True}))
+        ch.append(Change("scaffolded", "Add scaffolding (hints, break problems into smaller steps)" if w["is_math"]
+                         else f"Add scaffolding (guiding questions or sentence starters; break {w['items']} into "
+                              f"smaller parts)", {"scaffolded": True}))
     if not a.worked_examples:
-        ch.append(Change("worked_examples", "Add a worked example before the problems",
+        ch.append(Change("worked_examples", f"Add a {w['example']} before the {w['items']}",
                          {"worked_examples": True}))
     if a.feedback != "immediate":
         ch.append(Change("feedback", "Give immediate feedback (auto-check or check each answer in class)",
@@ -116,10 +118,10 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
         ch.append(Change("feedback", "Provide an answer key at the end", {"feedback": "end"}))
 
     if a.difficulty > 1:
-        ch.append(Change("difficulty", f"Make the problems one level easier (difficulty {a.difficulty} → "
+        ch.append(Change("difficulty", f"Make the {w['items']} one level easier (difficulty {a.difficulty} → "
                                        f"{a.difficulty - 1})", {"difficulty": a.difficulty - 1}))
     if a.difficulty < 5:
-        ch.append(Change("difficulty", f"Make the problems one level harder (difficulty {a.difficulty} → "
+        ch.append(Change("difficulty", f"Make the {w['items']} one level harder (difficulty {a.difficulty} → "
                                        f"{a.difficulty + 1})", {"difficulty": a.difficulty + 1}))
     if not a.glossary and any(st.ses.english_language_learner for st in students):
         ch.append(Change("glossary", "Add a word bank / glossary of the technical terms", {"glossary": True}))

@@ -29,7 +29,9 @@ under that name, separately from other teachers'.
 - **3 · Subject:** tick **Subjects you teach** (you can pick more than one), then pick this assignment's subject.
 - **4 · Class:** pick the grade and the number of students. The students are made up (synthetic). MIRROR never asks
   for real student information.
-- **5 · This lesson:** optional. Describe the lesson and the time allowed.
+- **5 · This lesson:** optional. Pick the assignment type and time allowed. Under **Already taught**, type the
+  topics this assignment builds on and say how long students have worked with each. The SI reads this list; it
+  doesn't change the predicted percentages.
 
 **Step 4: Upload your assignment (tab 1 · Assignment).** Add three files:
 1. **Assignment file** (required): the blank student copy.
@@ -47,7 +49,7 @@ synthetic students may struggle, and why. Open **"What do these numbers mean?"**
 **Step 6: Try changes (tabs 3 and 4).**
 - **3 · Change and re-test:** change one setting yourself and compare.
 - **4 · Suggestions and rewrite:** click **Find the best changes**, tick the ones you want, then **Rewrite with SI and
-  check every problem**. Read the new version and its answer key, tick **"I read the new assignment…"**, and
+  check every problem** (in history, English and languages the button says "question"). Read the new version and its answer key, tick **"I read the new assignment…"**, and
   download the Word file.
 
 **Step 7 (optional): Versions and seating (tab 5).** Split the assignment into 2–4 versions for different groups and

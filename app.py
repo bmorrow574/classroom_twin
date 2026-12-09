@@ -303,21 +303,23 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     else:
         st.caption("Using your lesson notes for this assignment.")
 
+    w = subjects.words(base.subject)
     run_key = f"rw_{key}"
     sig = (base.name, tuple(changes), version_label, extra_note)
     if DEMO:
         st.caption(f"Demo: a rewrite uses 1 SI use. You have {hosting.demo_uses_left(st)} left.")
-    if st.button("Rewrite with SI and check every problem", type="primary", key=f"{key}_go",
+    if st.button(f"Rewrite with SI and check every {w['item']}", type="primary", key=f"{key}_go",
                  disabled=not changes) and hosting.demo_can_use_si(st):
         profile = tp.load(st.session_state.get("teacher", ""))
         notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
         if offered is not None:
             tp.record_choice(profile, base.name, offered, changes, [], extra_note)
         try:
-            with st.spinner("Rewriting, then solving every problem three times and checking the math…"):
+            with st.spinner("Rewriting, then solving every problem three times and checking the math…" if w["is_math"]
+                            else f"Rewriting, then answering every {w['item']} three times and comparing with the key…"):
                 res = rewriter.check_rewrite(src, base.subject, changes, ask_ai(), teacher_key, notes,
                                              f"{version_label} version" if version_label else "", base.grade,
-                                             base.language, lesson_notes)
+                                             base.language, with_prior(lesson_notes))
             st.session_state[run_key] = dict(sig=sig, res=res)
             hosting.demo_spend_si(st)
         except (reader.ReaderError, rewriter.RewriteError) as e:
@@ -341,7 +343,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     c[1].metric("Flagged", counts["flag"])
     c[2].metric("Open-ended (you check)", counts["teacher"])
     if counts["flag"]:
-        st.warning(f"{counts['flag']} problem(s) were flagged. Fix them below, or rewrite again.")
+        st.warning(f"{counts['flag']} {w['item']}(s) were flagged. Fix them below, or rewrite again.")
     if rw.get("spelling"):
         st.warning("Possible spelling errors (words no dictionary knows that weren't in the original): "
                    + ", ".join(rw["spelling"]) + ". Names and capitalized words aren't checked.")
@@ -354,24 +356,25 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         else:
             st.caption(f"Graph grids: {rw['grids_original']} in the original, {rw['grids_revised']} in this version.")
 
-    table = pd.DataFrame([{"#": x["id"], "Problem": x["text"], "Answer key": x["answer"],
-                           "3 SI solutions": " | ".join(a or "—" for a in x["solves"]),
+    table = pd.DataFrame([{"#": x["id"], w["Item"]: x["text"], "Answer key": x["answer"],
+                           ("3 SI solutions" if w["is_math"] else "3 SI answers"): " | ".join(a or "—" for a in x["solves"]),
                            "Program check": {"pass": "passed", "fail": "FAILED", "n/a": "—"}[x["program"]],
                            "Status": {"ok": "Agreed", "flag": "FLAGGED", "teacher": "You check"}[x["status"]],
                            "Why": "; ".join(x["reasons"])} for x in checks])
+    if not w["is_math"]:
+        table = table.drop(columns=["Program check"])        # the algebra check is for math only
     st.dataframe(table, hide_index=True, width="stretch")
 
     flagged = [x for x in checks if x["status"] == "flag"]
     if flagged:
         with st.form(f"{key}_fix"):
-            st.markdown("**Fix flagged problems** (edit the problem, its hint, or the answer, then re-check)")
+            st.markdown(f"**Fix flagged {w['items']}** (edit the {w['item']}, its hint, or the answer, then re-check)")
             edits = {}
             for x in flagged:
-                st.markdown(f"Problem {x['id']} — " + "; ".join(x["reasons"]))
+                st.markdown(f"{w['Item']} {x['id']} — " + "; ".join(x["reasons"]))
                 prob = next(p for sec in rw["sections"] for p in sec["problems"] if p["id"] == x["id"])
                 cc = st.columns([3, 3, 2])
-                plabel = ("Problem (math goes between $ signs)" if subjects.pack(base.subject).get("math_notation", True)
-                          else "Problem")
+                plabel = ("Problem (math goes between $ signs)" if w["is_math"] else w["Item"])
                 edits[x["id"]] = (cc[0].text_area(plabel, prob["text"],
                                                   key=f"{key}_t{x['id']}", height=80),
                                   cc[1].text_area("Hint (leave empty for none)", prob.get("hint", ""),
@@ -383,7 +386,8 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                         if p["id"] in edits:
                             p["text"], p["hint"], p["answer"] = edits[p["id"]]
                             p["original_key_answer"] = ""
-                with st.spinner("Solving three more times and checking…"):
+                with st.spinner("Solving three more times and checking…" if w["is_math"]
+                                else "Answering three more times and comparing…"):
                     solves = rewriter.solve_three_times(rw, ask_ai())
                     res["checks"] = rewriter.check_all(rw, solves)
                     res["counts"] = {k: sum(c["status"] == k for c in res["checks"]) for k in ("ok", "flag", "teacher")}
@@ -397,20 +401,38 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.markdown("**What the SI changed:** " + " · ".join(map(str, rw["change_notes"])))
 
     ok = st.checkbox("I read the new assignment and its answer key, and checked every flagged and open-ended "
-                     "problem.", key=f"{key}_confirm")
+                     f"{w['item']}.", key=f"{key}_confirm")
     fname = f"{reader._slug(base.name)}{'_' + version_label.lower() if version_label else ''}_revised.docx"
     st.download_button("Download Word file (.docx)", rewriter.build_docx(rw, checks, version_label),
                        file_name=fname, disabled=not ok, type="primary", key=f"{key}_dl",
                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                        on_click=rewriter.log_download, args=(base.name, res, version_label, True))
     if not ok:
-        st.caption("The download unlocks after you tick the box. SI can make math mistakes; the checks reduce "
+        st.caption("The download unlocks after you tick the box. SI can make mistakes; the checks reduce "
                    "them but can't rule them out.")
 
 
 # ---------------------------------------------------------------------------
 # Sidebar
 # ---------------------------------------------------------------------------
+
+PRIOR_DURATIONS = ["Introduced in the last few days", "About 1 week", "2–3 weeks", "About a month",
+                   "More than a month", "Taught in an earlier year"]
+
+
+def prior_text() -> str:
+    """The 'Already taught' list from the sidebar, written for the SI."""
+    rows = st.session_state.get("_prior_rows") or []
+    if not rows:
+        return ""
+    return ("ALREADY TAUGHT (content this assignment builds on, and how long students have worked with it; "
+            "students know this, so build on it and don't re-teach it):\n" + "\n".join(f"- {a}: {b}" for a, b in rows))
+
+
+def with_prior(notes: str | None) -> str | None:
+    """The teacher's lesson notes plus the 'Already taught' list (None if both are empty)."""
+    return "\n\n".join(x for x in (notes, prior_text()) if x) or None
+
 
 COURSE_GRADE = {"Grade 6 Math": 6, "Grade 7 Math": 7, "Grade 8 Math": 8, "Algebra I": 9, "Geometry": 10,
                 "Algebra II": 11, "Trigonometry": 12, "Precalculus": 12, "Calculus": 12}
@@ -503,6 +525,29 @@ with st.sidebar:
     time_u = t2.selectbox("Unit", ["minutes", "days"], key="time_u")
     taught = st.selectbox("Has this topic been taught?", TAUGHT, index=TAUGHT.index("taught"), key="taught_sel",
                           format_func=TAUGHT_NAMES.get)
+    _prof = tp.load(me) if me else {}
+    _saved_prior = _prof.get("prior_topics", [])
+    _saved_dur = _prof.get("prior_durations", {})
+    prior = st.multiselect("Already taught: content this assignment builds on", _saved_prior, key="prior_sel",
+                           accept_new_options=True, placeholder="Type a topic and press Enter",
+                           help="For example “causes of the American Revolution” or “solving one-step equations”. "
+                                "Topics you type are saved under your name, so next time you can pick them from "
+                                "the list.")
+    prior_rows = []
+    for _ph in prior:
+        _d = st.selectbox(f"How long have students worked with “{_ph}”?", PRIOR_DURATIONS,
+                          index=PRIOR_DURATIONS.index(_saved_dur[_ph]) if _saved_dur.get(_ph) in PRIOR_DURATIONS
+                          else 2,
+                          key=f"prior_dur_{reader._slug(_ph)}")
+        prior_rows.append((_ph, _d))
+    if prior:
+        st.caption("The SI reads this list with the assignment and builds on it when it rewrites. It doesn't change "
+                   "the predicted percentages: no published study gives a size for this.")
+    if me and prior_rows and (set(prior) - set(_saved_prior) or any(_saved_dur.get(a) != b for a, b in prior_rows)):
+        _prof["prior_topics"] = sorted(set(_saved_prior) | set(prior), key=str.lower)
+        _prof["prior_durations"] = {**_saved_dur, **dict(prior_rows)}
+        tp.save(_prof)
+    st.session_state["_prior_rows"] = prior_rows
     st.caption("All students are synthetic (fictitious names, marked “synthetic”). No real student data is used.")
 
     st.divider()
@@ -619,7 +664,7 @@ with tab_upload:
                     npath.write_bytes(up_notes.getvalue())
                     notes_txt = reader.get_text(npath, caller)[0]
             with st.spinner("Reading the assignment twice and checking every answer against the page…"):
-                result = reader.analyze(path, caller, subject, int(grade), language, key_txt, notes_txt)
+                result = reader.analyze(path, caller, subject, int(grade), language, key_txt, with_prior(notes_txt))
                 final, flags = reader.auto_settings(result)
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)

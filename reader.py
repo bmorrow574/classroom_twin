@@ -266,11 +266,33 @@ def _gemini_caller(key: str):
 TRANSCRIBE_PROMPT = ("Transcribe all text in this assignment exactly as written, line by line. "
                      "Write math as plain text (e.g., 3(x - 2) = 2x + 4). Where the page shows a coordinate "
                      "grid or blank graph for students, write [GRID x -6 to 6, y -6 to 6] on its own line, using "
-                     "the numbers on its axes. Do not add, fix, or summarize anything. Output only the transcription.")
+                     "the numbers on its axes. Skip decorative pictures, clip art, icons and emoji: they are not "
+                     "part of the assignment, so don't transcribe or describe them. If students need a picture to "
+                     "answer (a map, chart, graph, diagram or source image), write one short line like "
+                     "[Picture: map of the 13 colonies]. Do not add, fix, or summarize anything. Output only the "
+                     "transcription.")
+
+# Emoji, pictographs, dingbats and icon-font characters. Math symbols (≤ ≥ √ π ° × ÷ → ∞) are not in these ranges.
+_DECORATIVE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uE000-\uF8FF"
+                         "\uFE00-\uFE0F\u200D\u20E3\U000E0020-\U000E007F]")
+_BOXES = re.compile("[\u2610\u2611\u2612\u25A1\u25A2]")          # ☐ ☑ ☒ □ ▢ — answer boxes, kept as [ ]
+
+
+def strip_decorative(text: str) -> str:
+    """Remove emoji and decorative symbols so the SI doesn't treat them as part of the task.
+    Answer boxes (☐) become [ ]; everything else in the text is kept exactly."""
+    text = _BOXES.sub("[ ]", text)
+    text = _DECORATIVE.sub("", text)
+    return re.sub(r"[ \t]{2,}", " ", text)
 
 
 def get_text(path: Path, ask_ai) -> tuple[str, str]:
-    """Returns (text, how it was obtained)."""
+    """Returns (text, how it was obtained), with emoji and decorative symbols removed."""
+    text, how = _get_text(path, ask_ai)
+    return strip_decorative(text), how
+
+
+def _get_text(path: Path, ask_ai) -> tuple[str, str]:
     suffix = path.suffix.lower()
     if suffix == ".docx":
         from docx import Document

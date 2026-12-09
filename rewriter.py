@@ -122,7 +122,6 @@ def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], a
             "- Don't use backslashes anywhere in the JSON.")
     lang_rule = (f"\n- This is a {language} class. Keep {language} text in {language}, spelled correctly with every "
                  f"accent. Keep directions in the same language the original uses." if language else "")
-    kinds = ", ".join(mc.CHECK_KINDS)
     change_list = "\n".join(f"- {c}" for c in changes) or "- (no changes: keep the assignment as it is)"
     key_part = (f"\nTEACHER'S ANSWER KEY FOR THE ORIGINAL (trust it; for every problem you keep, copy its answer "
                 f"into \"original_key_answer\"):\n<<<\n{answer_key}\n>>>\n" if answer_key else "")
@@ -140,16 +139,13 @@ def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], a
     version_part = (f"\nVERSION: {version_note}\nAll versions of this assignment must LOOK ALIKE: same title, "
                     f"same sections, same number of problems where possible, no labels like 'easy' or "
                     f"'support'.\n" if version_note else "")
-    return f"""You are helping a {pk['label']} teacher revise a student assignment.
-Make ONLY the changes listed below. Keep the same topic, the same learning goal, and the same skills.
-Keep problems that the changes don't affect. Write for Grade {grade} students.
-
-CHANGES THE TEACHER CHOSE
-{change_list}
-
-How to carry out common changes:
+    w = subjects.words(subject)
+    item, items, ex = w["item"], w["items"], w["example"]
+    if w["is_math"]:
+        how_part = f"""How to carry out common changes:
 - Scaffolding: add a short hint under harder problems, or break a problem into labeled parts (a), (b).
 - Worked example: add one fully solved example (each step shown) before the first problem it applies to.
+  Solve a SIMILAR problem with different numbers, never one of the assignment's own problems.
 - Immediate feedback: add a short "Check yourself" line (e.g. substitute your answer back in). Do not print answers on the student page.
 - Answer key at the end: the answer key you return will be printed on a separate teacher page.
 - Misconception problem: add one "find the mistake" problem showing that exact mistake.
@@ -157,15 +153,9 @@ How to carry out common changes:
 - Simplify wording / define terms: shorter sentences; add a word bank of the technical terms.
 - Lower the math load: give the formula or a worked calculation so the math is not the obstacle.
 - Hints must NEVER contain the answer, or a result that gives it away (for example, don't give the intercepts
-  in a hint for a problem that asks for the intercepts). A hint names the next step; it doesn't do it.
-
-{format_part}
-
-SPELLING AND LANGUAGE
-- Check spelling, grammar and punctuation carefully. Keep names, places and accented letters exactly right.{lang_rule}
-{grid_part}{version_part}{notes_part}{lesson_part}{key_part}
-FOR EVERY PROBLEM give "answer" (the correct final answer, short) and a "check" the program can verify with algebra.
-Check kinds: {kinds}.
+  in a hint for a problem that asks for the intercepts). A hint names the next step; it doesn't do it."""
+        answer_part = f"""FOR EVERY PROBLEM give "answer" (the correct final answer, short) and a "check" the program can verify with algebra.
+Check kinds: {", ".join(mc.CHECK_KINDS)}.
   solve:        {{"kind": "solve", "equations": ["3(x - 2) = 2x + 4"]}}   (answer like "x = 10")
   same_line:    {{"kind": "same_line", "equation": "4x - 2y = 12"}}      (answer is the rewritten equation)
   slope:        {{"kind": "slope", "points": [[-4, -1], [2, 8]]}}        (answer like "3/2" or "undefined")
@@ -174,9 +164,62 @@ Check kinds: {kinds}.
   equivalent:   {{"kind": "equivalent", "expression": "3(x + 2) - x"}}   (answer like "2x + 6")
   value:        {{"kind": "value", "expression": "8 + 4*3"}}             (answer like "20")
   none:         {{"kind": "none"}} for open-ended, graphing, or explanation problems.
-The numbers in a check must be the numbers printed in that problem.
+The numbers in a check must be the numbers printed in that problem."""
+    else:
+        how_part = f"""How to carry out common changes in {pk['label']}:
+- Scaffolding: add guiding questions, sentence starters or a short outline in a question's "hint", or break a
+  question into labeled parts (a), (b).
+- Model answer: write ONE model answer to a SIMILAR question (never one of this assignment's own questions),
+  with 2-4 short notes on what makes it strong (for example: it states a clear claim, uses evidence from the
+  source, explains why the evidence supports the claim). Put the similar question in worked_example.problem,
+  the notes in worked_example.steps and the model answer in worked_example.answer.
+- Immediate feedback: add a short "Check yourself" checklist students use on their own answer (for example:
+  Did I use evidence from the source? Did I explain why?). Never print answers on the student page.
+- Answer key at the end: the answer key you return will be printed on a separate teacher page.
+- Easier/harder: change how much students read, how many sources they use, how much guidance they get, or how
+  deep the thinking must go (recall → explain → compare → evaluate). Keep the topic, the content and the facts.
+- Simplify wording / define terms: shorter sentences in directions and questions; add a word bank. Never change
+  the words of a quotation, primary-source excerpt or literary text; you may add a short gloss after a hard word.
+- Facts: never change names, dates, events, quotations or source text, and don't add facts that are not in
+  the original or the teacher's notes.
+- Lower the math load: give any needed numbers or calculation so the math is not the obstacle.
+- Hints must NEVER contain the answer. A hint points students to where or how to look; it doesn't answer."""
+        answer_part = """FOR EVERY QUESTION give "answer" for the teacher's key:
+- multiple choice: ONLY the letter (A, B, C...).
+- short answer with one right answer (a name, date, term or fact): that answer, in a few words.
+- open-ended (explain, compare, argue, analyze, write): start with "Key points:" and list what a strong
+  answer includes.
+Use "check": {"kind": "none"} for every question."""
+    return f"""You are helping a {pk['label']} teacher revise a student assignment.
+Make ONLY the changes listed below. Keep the same topic, the same learning goal, and the same skills.
+Keep {items} that the changes don't affect. Write for Grade {grade} students.
 
-Reply with JSON only:
+CHANGES THE TEACHER CHOSE (instructions to YOU, not text for students)
+{change_list}
+
+WHAT GOES WHERE
+- "{items}" are ONLY the tasks students must answer or do. Every {item} gets an answer in the key.
+- Directions, tips, reminders, sentence starters, checklists, the word bank and the {ex} SUPPORT students.
+  Put them in "instructions", "directions", "hint", "word_bank" or "worked_example". They are never {items} and
+  never get an answer.
+- Never copy the wording of the changes onto the student page. For example, don't write "Review the {ex}",
+  "Make the {items} easier" or "Scaffolding" as a {item}, heading or direction.
+- Keep each {item} of the original as a {item}, with the same meaning, unless a change says otherwise. Don't turn
+  the original's directions or tips into {items}.
+- Ignore decorative pictures, clip art, icons and emoji in the original. They are not part of the task: don't
+  answer them, describe them, or add any. Keep a picture only if students need it to answer (a map, chart, graph,
+  diagram or source image), as a short note like [Picture: map of the 13 colonies].
+
+{how_part}
+
+{format_part}
+
+SPELLING AND LANGUAGE
+- Check spelling, grammar and punctuation carefully. Keep names, places and accented letters exactly right.{lang_rule}
+{grid_part}{version_part}{notes_part}{lesson_part}{key_part}
+{answer_part}
+
+Reply with JSON only (the key "problems" holds the {items}):
 {{"title": "...",
  "instructions": "...",
  "word_bank": [{{"term": "...", "meaning": "..."}}],
@@ -304,15 +347,28 @@ def rewrite(original_text: str, subject: str, changes: list[str], ask_ai, answer
 # ---------------------------------------------------------------------------
 
 def build_solve_prompt(rw: dict) -> str:
+    w = subjects.words(rw.get("subject", "math"))
     lines = []
     if rw.get("worked_example"):
-        lines.append("(A worked example is printed on the page; it is not a problem to solve.)")
+        lines.append(f"(A {w['example']} is printed on the page; it is not a {w['item']} to answer.)")
     for sec in rw["sections"]:
         if sec.get("directions"):
             lines.append(f"[{sec.get('heading', '')}] {sec['directions']}")
         for p in sec["problems"]:
-            lines.append(f"Problem {p['id']}: {mt.to_plain(p['text'])}")
+            lines.append(f"{w['Item']} {p['id']}: {mt.to_plain(p['text'])}")
     body = "\n".join(lines)
+    if not w["is_math"]:
+        return f"""Answer every question below on your own. Do not assume any answer is given.
+For multiple-choice questions give ONLY the letter (for example "B"). For a question with one short answer (a name,
+date, term or fact) give it in a few words. For a question that asks for an explanation, argument or writing,
+give one sentence with the main point.
+
+Reply with JSON only: {{"answers": [{{"id": "1", "answer": "..."}}]}}
+
+QUESTIONS
+<<<
+{body}
+>>>"""
     return f"""Solve every problem below on your own. Work carefully; do not assume any answer is given.
 Give only the final answer for each problem, short (for example "x = 10", "3/2", "y = 2x - 6",
 "(5, 0) and (0, 2)", "undefined"). For multiple-choice problems give ONLY the letter (for example "B").
@@ -400,10 +456,32 @@ def mc_letter(answer: str, problem_text: str) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
+_STOP = {"the", "a", "an", "of", "and", "or", "to", "in", "on", "for", "by", "it", "is", "was", "were", "they",
+         "he", "she", "his", "her", "their", "le", "la", "les", "el", "los", "las", "de", "du", "des", "der", "die",
+         "das", "und", "et", "y"}
+
+
+def _words_match(key: str, ans: str) -> bool | None:
+    """Text subjects. True: one answer contains the other ("Jefferson" / "Thomas Jefferson").
+    False: both are short (key 3 words or fewer, answer 5 or fewer) and share no real word ("George Washington" /
+    "Benedict Arnold"). None: anything else; wording varies too much, so the teacher reads it."""
+    norm = lambda t: re.findall(r"[0-9a-zà-ÿ]+", t.lower())
+    k, a = norm(key), norm(ans)
+    if not k or not a:
+        return None
+    ks, as_ = " ".join(k), " ".join(a)
+    if ks == as_ or f" {ks} " in f" {as_} " or f" {as_} " in f" {ks} ":
+        return True
+    if len(k) <= 3 and len(a) <= 5 and not (set(k) - _STOP) & (set(a) - _STOP):
+        return False
+    return None
+
+
 def check_all(rw: dict, solves: list[dict]) -> list[dict]:
     """One row per problem: id, text, answer, solves, program check, status, reasons.
     status: 'ok' (all checks agree), 'flag' (a disagreement or failed check),
             'teacher' (open-ended: the program can't check it, the teacher must)."""
+    w = subjects.words(rw.get("subject", "math"))
     rows = []
     for p in _problems(rw):
         pid, key = p["id"], p["answer"]
@@ -421,6 +499,8 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
         elif key_letter:                                  # multiple choice: compare the letters
             letters = [mc_letter(a, p["text"]) for a in sol]
             agreements = [None if L is None else L == key_letter.group(1).upper() for L in letters]
+        elif not w["is_math"]:                            # history, English, languages: wording varies
+            agreements = [None if key.lower().startswith("key points") else _words_match(key, a) for a in sol]
         else:
             agreements = [mc.same_answer(key, a) for a in sol]
         missing = 0 if drawn else sum(not a.strip() for a in sol)
@@ -441,7 +521,7 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
         status = "flag" if reasons else ("teacher" if open_ended else "ok")
         if status == "teacher":
             reasons.append("Graph: students draw the answer; please check the problem and the key" if drawn
-                           else "Open-ended: the program cannot check this; please read it")
+                           else f"Open-ended: the program cannot check this {w['item']}; please read it")
         rows.append(dict(id=pid, text=mt.to_plain(p["text"]), answer=key, solves=sol, program=prog,
                          program_detail=prog_detail, status=status, reasons=reasons))
     return rows
@@ -576,13 +656,21 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
             r = t.add_row().cells
             rich(r[0].paragraphs[0], str(w.get("term", "")))
             rich(r[1].paragraphs[0], str(w.get("meaning", "")))
+    w = subjects.words(rw.get("subject", "math"))
     we = rw.get("worked_example")
     if we:
-        doc.add_heading("Worked example", level=3)
+        doc.add_heading(w["Example"], level=3)
         rich(doc.add_paragraph(), str(we.get("problem", "")))
-        for step in we.get("steps", []):
-            rich(doc.add_paragraph(style="List Number"), str(step))
-        rich(doc.add_paragraph(), f"Answer: {we.get('answer', '')}")
+        if w["is_math"]:
+            for step in we.get("steps", []):
+                rich(doc.add_paragraph(style="List Number"), str(step))
+            rich(doc.add_paragraph(), f"Answer: {we.get('answer', '')}")
+        else:                                            # the model answer first, then what makes it strong
+            rich(doc.add_paragraph(), str(we.get("answer", "")))
+            if we.get("steps"):
+                doc.add_paragraph("What makes this answer strong:")
+                for step in we["steps"]:
+                    rich(doc.add_paragraph(style="List Bullet"), str(step))
     for sec in rw["sections"]:
         if sec.get("heading"):
             doc.add_heading(sec["heading"], level=2)
@@ -642,8 +730,11 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
         doc.add_paragraph(f"Graph grids: {rw['grids_original']} in the original, {rw.get('grids_revised', 0)} in "
                           f"this version.")
     doc.add_paragraph(
-        "Every problem was solved three times by SI without the key and, where possible, checked with "
-        "algebra by the program. This reduces errors but cannot guarantee there are none. "
+        ("Every problem was solved three times by SI without the key and, where possible, checked with "
+         "algebra by the program. " if w["is_math"] else
+         f"Every {w['item']} was answered three times by SI without the key; multiple-choice and short answers "
+         f"were compared with the key, and open-ended {w['items']} are for the teacher to read. ")
+        + "This reduces errors but cannot guarantee there are none. "
         + ("The teacher's own answer key was used. " if rw.get("used_teacher_key") else
            "The answer key was written by SI. "))
     buf = io.BytesIO()
@@ -672,7 +763,9 @@ def to_text(rw: dict) -> str:
         out.append(f"{w.get('term', '')}: {w.get('meaning', '')}")
     if rw.get("worked_example"):
         we = rw["worked_example"]
-        out += ["Worked example: " + str(we.get("problem", ""))] + [str(s) for s in we.get("steps", [])]
+        label = subjects.words(rw.get("subject", "math"))["Example"]
+        out += [f"{label}: " + str(we.get("problem", "")), str(we.get("answer", ""))] + \
+               [str(s) for s in we.get("steps", [])]
     for sec in rw["sections"]:
         out += [sec.get("heading", ""), sec.get("directions", "")]
         for p in sec["problems"]:
