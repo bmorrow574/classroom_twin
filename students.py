@@ -102,6 +102,7 @@ class Student:
     demographics: Demographics | None = None
     sport: str = ""                   # teacher may type one in; never used in predictions
     synthetic: bool = True
+    level_from_school: bool = False   # True: levels were set from the school's own SAT/ACT/ERB results
     # kept empty for files from version 3 and earlier
     traits: None = None
     knowledge: dict = field(default_factory=dict)
@@ -190,9 +191,12 @@ def _centered_shifts(groups: dict[str, bool], rates: dict, subject_index: int,
 
 def generate_class(n_students: int = 24, seed: int | None = 42, school_type: str = "public",
                    grades: tuple[int, ...] | list[int] = (cal.DEFAULT_GRADE,),
-                   rates: dict | None = None) -> list[Student]:
+                   rates: dict | None = None, levels: dict | None = None) -> list[Student]:
     """Make a class of synthetic students. Same seed → same class every time.
-    grades: one grade, or several for a mixed-grade class (students are split evenly)."""
+    grades: one grade, or several for a mixed-grade class (students are split evenly).
+    levels: the school's own level from school_scores.levels_from_entry, {'math': (average, spread),
+    'reading': (average, spread)} in SD units. The class is then shifted so its average equals the school's
+    and its spread matches. Names, groups and the order of students stay the same as without it."""
     if school_type not in cal.SCHOOL_TYPES:
         raise ValueError(f"school_type must be one of {list(cal.SCHOOL_TYPES)}")
     st = dict(cal.SCHOOL_TYPES[school_type])
@@ -252,7 +256,35 @@ def generate_class(n_students: int = 24, seed: int | None = 42, school_type: str
             demographics=Demographics(race_ethnicity=rng.choices(RACE_CATEGORIES, weights=RACE_WEIGHTS)[0],
                                       gender=gender),
         ))
+    if levels:
+        _match_school(students, levels)
     return students
+
+
+def _match_school(students: list[Student], levels: dict) -> None:
+    """Move the class so its average math and reading equal the school's, with the school's spread.
+    Science follows the average of math and reading, writing follows reading (both display only)."""
+    def fit(values, mu, sd):
+        m = sum(values) / len(values)
+        return [round(mu + sd * (v - m), 3) for v in values]
+    have = {k: levels[k] for k in ("math", "reading") if k in levels}
+    if not have:
+        return
+    mm, sm = have.get("math", have.get("reading"))
+    mr, sr = have.get("reading", have.get("math"))
+    cols = {"theta_math": (mm, sm), "theta_reading": (mr, sr), "theta_writing": (mr, sr),
+            "theta_science": ((mm + mr) / 2, (sm + sr) / 2)}
+    for attr, (mu, sd) in cols.items():
+        vals = [getattr(s, attr) for s in students]
+        if any(v is None for v in vals):
+            continue
+        for s, v in zip(students, fit(vals, mu, sd)):
+            setattr(s, attr, v)
+    for s in students:
+        s.level_from_school = True
+        s.scores = TestScores(reading=percentile(s.theta_reading), math=percentile(s.theta_math),
+                              science=None if s.theta_science is None else percentile(s.theta_science),
+                              writing=None if s.theta_writing is None else percentile(s.theta_writing))
 
 
 if __name__ == "__main__":

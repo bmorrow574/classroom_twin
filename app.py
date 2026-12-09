@@ -42,6 +42,7 @@ import main as samples
 import mathtext as mt
 import naep_rate
 import reader
+import school_scores
 import recommender
 import rewriter
 import subjects
@@ -434,6 +435,149 @@ def with_prior(notes: str | None) -> str | None:
     return "\n\n".join(x for x in (notes, prior_text()) if x) or None
 
 
+def _num(x):
+    return None if x in (None, "") else float(x)
+
+
+def _number_box(where, label, lo, hi, key, default):
+    """A number box whose value may have been filled in by the SI (then no starting value is passed)."""
+    if key in st.session_state:
+        return where.number_input(label, lo, hi, step=1.0 if isinstance(lo, float) else 1, key=key)
+    return where.number_input(label, lo, hi, default, step=1.0 if isinstance(lo, float) else 1, key=key)
+
+
+def school_form(me: str, prof: dict, code: str) -> None:
+    """Type a school's SAT/ACT/ERB results, or have the SI read them from the school's public profile."""
+    how = st.radio("How", ["Type the numbers", "Read our school profile (PDF) with SI"], key="sf_how")
+    if how.startswith("Read"):
+        st.caption("Upload only your school's **public** school profile (the one sent to colleges). Never upload "
+                   "ERB score reports or anything with student names or scores.")
+        up = st.file_uploader("School profile (PDF)", type=["pdf"], key="sf_pdf")
+        if up is not None and st.button("Read it with SI", key="sf_read") and hosting.demo_can_use_si(st):
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            path = UPLOAD_DIR / f"profile_{Path(up.name).name}"
+            path.write_bytes(up.getvalue())
+            try:
+                with st.spinner("Reading the school profile…"):
+                    res = reader.read_school_profile(path, ask_ai())
+                hosting.demo_spend_si(st)
+                found = [t for t in ("SAT", "ERB", "ACT") if t in res["tests"]]
+                st.session_state["sf_name"] = res["name"]
+                if res["class_year"]:
+                    st.session_state["sf_year"] = int(res["class_year"])
+                if res["code"] and not code:
+                    st.session_state["sf_code_found"] = res["code"]
+                if found:
+                    st.session_state["sf_test"] = found[0]
+                    for test in found:
+                        for part, v in res["tests"][test].items():
+                            for k in ("mean", "p25", "p75"):
+                                if v.get(k) not in (None, ""):
+                                    st.session_state[f"sf_{test}_{part}_{k}"] = float(v[k])
+                st.session_state["sf_read_result"] = res
+                st.rerun()
+            except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
+                st.error(f"The SI could not read the profile: {e}")
+        res = st.session_state.get("sf_read_result")
+        if res:
+            if res["tests"]:
+                st.info("The SI found these numbers. **Check each one against the profile** before you save. "
+                        + " ".join(f"{t}: “{v['quote']}”" for t, parts in res["tests"].items()
+                                   for v in parts.values()))
+            else:
+                st.warning("The SI found no SAT, ACT or ERB results it could confirm in this profile.")
+            if res["dropped"]:
+                st.caption("Left out (could not be confirmed in the profile): " + "; ".join(res["dropped"]))
+            if res.get("code") and res["code"] != school_scores.clean_code(code):
+                st.caption(f"The profile shows school code {res['code']}. Type it in the School code box above.")
+    name = st.text_input("School name", key="sf_name")
+    year = _number_box(st, "Graduating class the scores describe", 2010, 2030, "sf_year", 2025)
+    test = st.selectbox("Test", ["SAT", "ACT", "ERB"], key="sf_test",
+                        help="ERB: use NATIONAL-norm percentiles, not independent-school norms.")
+    lo, hi = school_scores.RANGES[test]
+    if test == "SAT":
+        conv = school_scores.SAT_TABLE["label"]
+    elif test == "ACT":
+        conv = school_scores.act_table_for(int(year))[1]["label"]
+    else:
+        conv = "ERB national-norm percentiles (already national)"
+    st.caption(f"{test} scores run {lo}–{hi}. Converted with: {conv}. Give the average, or the 25th and 75th "
+               "percentile (the middle 50%), or both.")
+    parts = {}
+    for part, (label, _) in school_scores.PARTS[test].items():
+        st.markdown(f"**{label}**")
+        c1, c2, c3 = st.columns(3)
+        parts[part] = {k: _num(_number_box(col, lab, float(lo), float(hi), f"sf_{test}_{part}_{k}", None))
+                       for col, lab, k in ((c1, "Average", "mean"), (c2, "25th", "p25"), (c3, "75th", "p75"))}
+    source = st.text_input("Where the numbers come from (link to the school profile)", key="sf_source")
+    entry = dict(name=name.strip(), code=school_scores.clean_code(code), class_year=int(year), test=test,
+                 parts={k: v for k, v in parts.items() if any(x is not None for x in v.values())},
+                 source=source.strip())
+    problems = school_scores.check_entry(entry)
+    if problems:
+        st.caption(" ".join(problems))
+    send = False
+    if not DEMO:
+        send = st.checkbox("Also send this school to MIRROR's school list (the project lead checks it first)",
+                           key="sf_send", disabled=not (entry["code"] and entry["source"]),
+                           help="Needs the school code and a link to the source.")
+    if st.button("Use these numbers for my classes", type="primary", key="sf_save", disabled=bool(problems)):
+        if me:
+            prof["school_scores"] = entry
+            tp.save(prof)
+        else:
+            st.session_state["own_school_scores"] = entry
+        if send:
+            try:
+                school_scores.submit(entry, me or "unknown")
+                st.session_state["flash"] = "Saved. The school was sent to the project lead to check."
+            except ValueError as e:
+                st.session_state["flash"] = f"Saved for your classes. Not added to the list: {e}"
+        st.session_state.pop("sf_read_result", None)
+        st.rerun()
+
+
+def school_box(me: str, school_type: str) -> dict | None:
+    """The 'Your school's test scores' box. Returns the school's level (SD units) or None."""
+    prof = tp.load(me) if me else {}
+    own = prof.get("school_scores") if me else st.session_state.get("own_school_scores")
+    if "school_code" not in st.session_state:
+        st.session_state["school_code"] = (own or {}).get("code", "") or prof.get("school_code", "")
+    code = st.text_input("School code (CEEB, 6 digits)", key="school_code",
+                         help="The College Board code on your school profile. If your school is on MIRROR's list, "
+                              "its numbers are filled in for you.")
+    if me and school_scores.clean_code(code) != prof.get("school_code", ""):
+        prof["school_code"] = school_scores.clean_code(code)
+        tp.save(prof)
+    lst = school_scores.listed(code) if code.strip() else None
+    use_own = bool(own) and (not own.get("code") or own.get("code") == school_scores.clean_code(code) or not lst)
+    entry = own if use_own else lst
+    levels = school_scores.levels_from_entry(entry) if entry else None
+    if levels:
+        who = ("your own numbers (not checked by the project lead)" if use_own
+               else f"MIRROR's school list (checked; source: {lst.get('source') or 'school profile'})")
+        st.success(f"Using {who}. {school_scores.describe_levels(levels)}. The class is built to match.")
+        st.caption(levels["note"])
+    elif code.strip():
+        st.caption("This school isn't on MIRROR's list yet. Type its numbers or read its school profile below.")
+    if not levels:
+        st.caption("No school numbers: " + ("independent-school students start a little above the national "
+                                            "average (national SAT gap; see “How the numbers work”)."
+                                            if school_type == "independent" else "students start at the national "
+                                            "average for their groups."))
+    if use_own and st.button("Stop using my own numbers", key="school_drop_own"):
+        if me:
+            prof.pop("school_scores", None)
+            tp.save(prof)
+        else:
+            st.session_state.pop("own_school_scores", None)
+        st.rerun()
+    if st.toggle("Enter or change your school's numbers" if not lst else "Use my own numbers instead",
+                 key="school_edit"):
+        school_form(me, prof, code)
+    return levels
+
+
 COURSE_GRADE = {"Grade 6 Math": 6, "Grade 7 Math": 7, "Grade 8 Math": 8, "Algebra I": 9, "Geometry": 10,
                 "Algebra II": 11, "Trigonometry": 12, "Precalculus": 12, "Calculus": 12}
 # Common Core State Standards for Mathematics: grade 6-8 domains and high-school conceptual categories.
@@ -456,8 +600,8 @@ with st.sidebar:
     school_type = st.selectbox("School type", list(cal.SCHOOL_TYPES), key="school_type",
                                format_func=lambda k: cal.SCHOOL_TYPES[k]["label"],
                                help="Public: state-test style scores and free/reduced lunch. Independent: ERB-style "
-                                    "percentiles, financial aid, and a starting level between the national average "
-                                    "and the NAEP 2013 private-school (Catholic) average.")
+                                    "percentiles, financial aid, and a starting level a little above the national "
+                                    "average (SAT gap by school type), unless you enter your school's own scores below.")
     rates = None
     if school_type == "independent":
         with st.expander("Your school's numbers (optional)"):
@@ -466,6 +610,8 @@ with st.sidebar:
             rates = dict(ell=st.slider("English learners (%)", 0, 40, 11) / 100,
                          iep=st.slider("Students with an IEP or learning plan (%)", 0, 40, 15) / 100,
                          plan_504=st.slider("Students with a 504 plan (%)", 0, 20, 3) / 100)
+    with st.expander("Your school's test scores (SAT, ACT or ERB; optional)"):
+        school_levels = school_box(st.session_state.get("teacher", "").strip(), school_type)
     st.markdown("### 3 · Subject")
     subj_keys = list(subjects.SUBJECTS)
     me = st.session_state.get("teacher", "").strip()
@@ -579,8 +725,11 @@ if "pending_select" in st.session_state:
     for k in ("predict_choice", "change_choice", "suggest_choice", "version_choice"):
         st.session_state[k] = name
 
-profile = (school_type, tuple(class_grades), tuple(sorted((rates or {}).items())))
-students = generate_class(n_students, seed=int(seed), school_type=school_type, grades=class_grades, rates=rates)
+_lv_key = None if not school_levels else tuple((k, tuple(round(x, 4) for x in school_levels[k]))
+                                               for k in ("math", "reading") if k in school_levels)
+profile = (school_type, tuple(class_grades), tuple(sorted((rates or {}).items())), _lv_key)
+students = generate_class(n_students, seed=int(seed), school_type=school_type, grades=class_grades, rates=rates,
+                          levels=school_levels)
 CONTEXT = dict(grade=int(grade), taught=taught, assignment_type=a_type, course=course, topic=topic,
                minutes=int(time_n) * (1 if time_u == "minutes" else 0), days=int(time_n) if time_u == "days" else 0,
                graded=a_type == "Graded Assessment (test/quiz)", teacher=teacher.strip(), criteria=custom_criteria)
@@ -757,7 +906,13 @@ with tab_predict:
   {cal.RANGES['graded_boost_sd'][0]}–{cal.RANGES['graded_boost_sd'][1]}), each **support** that fits the student
   (+{w['support_each_sd']:.2f} SD, all supports together at most {w['support_cap_sd']:.2f}), a **topic not yet
   practiced** (−{w['untaught_logit']:.2f} log-odds, fitted from KDD Cup 2010 data), an **independent school**
-  (+0 to {cal.RANGES['independent_shift_sd'][1]:.2f} SD) and a **different grade** from the course (Bloom et al., 2008).
+  (math +0 to {cal.RANGES['independent_shift_sd'][1]:.2f} SD, reading +0 to
+  {cal.RANGES['independent_reading_shift_sd'][1]:.2f} SD, from the 2017 SAT gap between independent- and
+  public-school test takers) and a **different grade** from the course (Bloom et al., 2008). If you enter your
+  **school's own SAT, ACT or ERB results**, the class is built to match them instead, and the independent-school
+  boost is not added. SAT is converted with College Board's nationally representative percentiles, ACT with ACT's
+  national ranks for that graduating class, ERB as national percentiles. Assumes your school stands in the same
+  place relative to the nation in earlier grades.
 - **Likely range** — rerun {cal.UNCERTAINTY_DRAWS} times with each sourced value drawn from its published range.
 - **Flags** (reading load, vocabulary, math load, home internet) are shown but never change a number: no
   published size was found.
@@ -1118,7 +1273,43 @@ with tab_setup:
 # Tab 7: evidence checks
 # ---------------------------------------------------------------------------
 
+def school_list_section():
+    st.markdown("#### School list (SAT / ACT / ERB)")
+    d = school_scores.load_list()
+    pending = {c: e for c, e in d.items() if e.get("status") == "pending"}
+    approved = {c: e for c, e in d.items() if e.get("status") == "approved"}
+    if not pending:
+        st.caption("No schools waiting to be checked.")
+    for c, e in pending.items():
+        with st.container(border=True):
+            st.markdown(f"**{e.get('name') or '(no name)'}** · code {c} · {e['test']} · class of {e.get('class_year')}"
+                        f" · sent by {e.get('submitted_by')} on {e.get('submitted')}")
+            st.caption("Source: " + (e.get("source") or "none given"))
+            st.json(e.get("parts", {}), expanded=False)
+            lv = school_scores.levels_from_entry(e)
+            if lv:
+                st.caption(school_scores.describe_levels(lv))
+            b1, b2 = st.columns(2)
+            if b1.button("Approve (I checked it against the source)", key=f"ok_{c}"):
+                school_scores.set_status(c, "approved")
+                st.rerun()
+            if b2.button("Reject", key=f"no_{c}"):
+                school_scores.set_status(c, "rejected")
+                st.rerun()
+    if approved:
+        st.dataframe(pd.DataFrame([{"Code": c, "School": e.get("name"), "Test": e["test"],
+                                    "Class of": e.get("class_year"), "Source": e.get("source"),
+                                    "Approved": e.get("approved")} for c, e in approved.items()]),
+                     hide_index=True)
+        rm = st.selectbox("Remove a school from the list", [""] + list(approved), key="school_rm")
+        if rm and st.button("Remove", key="school_rm_btn"):
+            school_scores.set_status(rm, "rejected")
+            st.rerun()
+    st.divider()
+
+
 def evidence_tab():
+    school_list_section()
     st.markdown("#### Rate many NAEP questions at once (spreadsheet)")
     st.markdown("Fill in one row per released NAEP question: its text and its real national percent correct "
                 "(from the NAEP Questions Tool, nces.ed.gov/nationsreportcard/nqt). Upload the file, and the SI "

@@ -135,8 +135,9 @@ def course_theta(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS) -> tupl
     th_m = s.theta_math - cal.growth_between("math", s.grade, a.grade)
     th_text = subjects.subject_theta(s, a.subject) - cal.growth_between("reading", s.grade, a.grade)
     th = share * th_m + (1 - share) * (th_m if is_math else th_text)
-    if s.school_type == "independent":
-        th += share * w["independent_shift_sd"]       # source is math only; reading not shifted
+    if s.school_type == "independent" and not getattr(s, "level_from_school", False):
+        # national default for independent schools; a school's own SAT/ACT/ERB results replace it
+        th += share * w["independent_shift_sd"] + (1 - share) * w.get("independent_reading_shift_sd", 0.0)
     return th, share
 
 
@@ -172,7 +173,8 @@ def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
     """use_traits=False is the BASELINE model: the student's level and the NAEP difficulty only
     (no graded-test, support, school-type or taught-yet adjustments). validate.py compares the two."""
     factors: list[str] = []
-    th, share = course_theta(s, a, w) if use_traits else course_theta(s, a, {**w, "independent_shift_sd": 0})
+    th, share = course_theta(s, a, w) if use_traits else course_theta(s, a, {**w, "independent_shift_sd": 0,
+                                                                         "independent_reading_shift_sd": 0})
     if use_traits:
         if a.graded:
             th += w["graded_boost_sd"]

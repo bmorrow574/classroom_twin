@@ -22,3 +22,7 @@ teacher_profiles/
 seating_charts/
 naep_questions_template.csv
 *.patch
+
+# School score list and demo counter (live on the Render disk)
+school_scores_list.json
+demo_usage.json

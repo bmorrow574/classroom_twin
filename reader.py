@@ -657,6 +657,75 @@ def draft_criteria(description: str, subject: str, grade: int, ask_ai) -> str:
     return ask_ai([{"type": "text", "text": prompt}]).strip()
 
 
+SCHOOL_PROFILE_PROMPT = """This is a school profile, the document a school sends to colleges. Find the school's
+test results. Copy numbers exactly as printed; never calculate, round or guess. Use null for anything not shown.
+For each number give "quote": the exact words from the document that show it (copy them character for character).
+
+What to find:
+- school_name, ceeb_code (the 6-digit College Board / CEEB code), class_year (the graduating class the scores
+  describe, e.g. 2025).
+- SAT: "reading_writing" (Evidence-Based Reading and Writing, or Reading and Writing) and "math". For each,
+  "mean" (average), "p25" and "p75" (the middle 50%: the 25th and 75th percentile), when shown.
+- ACT: "english", "reading", "math", "composite", with "mean", "p25", "p75" when shown.
+- ERB (CTP): "reading" and "math" national-norm percentiles ("mean" = the school's average or median
+  percentile). Ignore independent-school or suburban norms.
+A range like "1350-1490" for the TOTAL SAT is not a section score: leave it out.
+
+Reply with JSON only:
+{"school_name": {"value": "...", "quote": "..."}, "ceeb_code": {"value": "...", "quote": "..."},
+ "class_year": {"value": 2025, "quote": "..."},
+ "SAT": {"reading_writing": {"mean": null, "p25": 650, "p75": 730, "quote": "..."}, "math": {...}},
+ "ACT": {"english": {...}, "reading": {...}, "math": {...}, "composite": {...}},
+ "ERB": {"reading": {...}, "math": {...}}}
+
+SCHOOL PROFILE
+<<<
+{text}
+>>>"""
+
+
+def read_school_profile(path: Path, ask_ai) -> dict:
+    """The SI reads a school profile PDF. Every number must appear in its quote, and every quote in the
+    document; anything that fails is dropped and listed in 'dropped'. The teacher confirms before use.
+    Returns dict(name, code, class_year, tests={test: {part: {mean,p25,p75,quote}}}, dropped=[...])."""
+    import school_scores as ss
+    text, _ = get_text(path, ask_ai)
+    reply = parse_json(ask_ai([{"type": "text", "text": SCHOOL_PROFILE_PROMPT.replace("{text}", text)}]))
+    dropped: list[str] = []
+
+    def ok(value, quote) -> bool:
+        if value in (None, ""):
+            return False
+        if not quote_found(str(quote or ""), text):
+            dropped.append(f"{value}: its quote was not found in the profile")
+            return False
+        if re.sub(r"[^0-9]", "", str(value)) not in re.sub(r"[^0-9]", "", str(quote)):
+            dropped.append(f"{value}: the number is not in its quote")
+            return False
+        return True
+
+    def field(key):
+        v = reply.get(key) or {}
+        return v.get("value") if isinstance(v, dict) and ok(v.get("value"), v.get("quote")) else None
+
+    tests: dict = {}
+    for test, parts in ss.PARTS.items():
+        for part in parts:
+            v = ((reply.get(test) or {}).get(part)) or {}
+            if not isinstance(v, dict):
+                continue
+            kept = {k: v.get(k) for k in ("mean", "p25", "p75") if ok(v.get(k), v.get("quote"))}
+            if kept:
+                tests.setdefault(test, {})[part] = {**kept, "quote": v.get("quote", "")}
+    year = field("class_year")
+    try:
+        year = int(re.sub(r"[^0-9]", "", str(year))[:4]) if year else None
+    except ValueError:
+        year = None
+    return dict(name=field("school_name") or "", code=ss.clean_code(field("ceeb_code") or ""), class_year=year,
+                tests=tests, dropped=dropped)
+
+
 def summary_line(final: dict) -> str:
     """One line: 'Algebra 1 · Solving linear equations · difficulty 3 of 5 · ...'"""
     parts = [f"Grade {final.get('grade', 9)}", subjects.label(final["subject"])

@@ -25,7 +25,9 @@ same way every time (for example, always "Ms. Rivera"). Your assignments, prefer
 under that name, separately from other teachers'.
 
 **Step 3: Describe your class.** Still in the sidebar:
-- **2 · School:** pick your school type.
+- **2 · School:** pick your school type. Optional: open **Your school's test scores**, type your school code,
+  and MIRROR fills in your school's SAT, ACT or ERB results if it knows them. Otherwise type them from your
+  school profile, or let the SI read the profile PDF. The synthetic class is then built to match your school.
 - **3 · Subject:** tick **Subjects you teach** (you can pick more than one), then pick this assignment's subject.
 - **4 · Class:** pick the grade and the number of students. The students are made up (synthetic). MIRROR never asks
   for real student information.
@@ -234,7 +236,10 @@ the team explanation is `MIRROR_v4_how_it_works.docx`.
    multiple choice. The student's level moves for: graded test/quiz (+0.08 to +0.60 SD; Wise & DeMars 2005; Braun
    et al. 2011), each fitting support (+0.06 SD, at most +0.20 SD in total; Lortie-Forgues & Inglis 2019; Kraft
    2020), topic not yet practiced (−0.405 to −0.655 log-odds, fitted from KDD Cup 2010), independent school
-   (0 to +0.30 SD, NAEP 2013 Catholic vs. public), and grade differences in mixed classes (Bloom et al., 2008).
+   (math 0 to +0.69 SD, reading 0 to +0.37 SD: the 2017 SAT gap between independent- and public-school test
+   takers, converted with College Board's nationally representative percentiles), and grade differences in mixed
+   classes (Bloom et al., 2008). If a school's own SAT, ACT or ERB results are entered (sidebar, 2 · School), the
+   class is built to match them instead (school_scores.py).
 5. **Likely range**: 200 reruns with each value drawn from its range; 10th–90th percentile.
 6. **Target**: about 80% correct (Rosenshine, 2012). Suggestions and versions try to bring students closer to it.
 7. **Flags only** (no number changes): heavy reading or vocabulary for English learners / students below the 25th

@@ -125,6 +125,13 @@ READING_WRITING_R = 0.44   # Kim, Wolters & Lee (2024), Review of Educational Re
 NAEP_MATH_LEVELS = {"Basic": 262, "Proficient": 299, "Advanced": 333}
 
 # How common each group is.
+# SAT means by school type, 2017 (College Board, as reported by NCEA, "2017 SAT Scores"):
+# public ERW 527 / Math 517; independent ERW 570 / Math 590. Converted to SD units through College Board's
+# nationally representative percentiles (school_scores.py): reading 0.37 SD, math 0.69 SD. Most
+# independent-school students take the SAT and many public-school students do not, so this gap is the
+# UPPER end of the range; the lower end is 0 (no difference).
+SAT_INDEPENDENT_GAP_SD = {"reading": 0.369, "math": 0.687}
+
 SCHOOL_TYPES = {
     "public": dict(
         label="Public school",
@@ -143,11 +150,10 @@ SCHOOL_TYPES = {
                           # source links aid to achievement, so it does NOT change predictions)
         ell=0.106, iep=0.15, plan_504=0.03,   # [SETTING] no national independent-school source found;
                                               # public rates are the default — replace with your school's
-        # Independent-school students start between the national average (0) and the 2013 NAEP
-        # Catholic-minus-public Grade 8 math gap (295 - 284 = 11 points = 0.30 SD). Non-Catholic private
-        # schools did not meet NAEP reporting standards in 2013, so Catholic schools stand in.
-        # Source: NCEA summary of NAEP 2013 Report Card (public 284, Catholic 295).
-        math_shift=(0.0, 11 / 37),
+        # Independent-school students start between the national average (0) and the SAT gap between
+        # independent- and public-school test takers (MODEL_WEIGHTS / RANGES below). Used only when the
+        # school has not entered its own SAT/ACT/ERB results (school_scores.py), which replace it.
+        math_shift=(0.0, SAT_INDEPENDENT_GAP_SD["math"]),
         score_label="ERB-style national percentile",
     ),
 }
@@ -208,8 +214,9 @@ MODEL_WEIGHTS = {
     # All supports together are capped at 0.20 SD — Kraft (2020), Educational Researcher
     # 49(4):241-253: 0.20 SD or more is a "large" effect for a school intervention.
     "support_cap_sd":      0.20,
-    # Independent school: middle of the range in SCHOOL_TYPES (0 to 0.30 SD).
-    "independent_shift_sd": 11 / 37 / 2,
+    # Independent school (no school results entered): middle of the range in RANGES.
+    "independent_shift_sd": SAT_INDEPENDENT_GAP_SD["math"] / 2,
+    "independent_reading_shift_sd": SAT_INDEPENDENT_GAP_SD["reading"] / 2,
     # Target success rate (Rosenshine, 2012, American Educator 36(1):12-39: about 80%).
     "best_success_rate":   0.80,
 }
@@ -221,7 +228,8 @@ RANGES = {
                                             # Record 113(11) — NAEP money incentives, 0.08-0.25 SD
     "untaught_logit":       (_kdd("pooled_logit_rise", 0.405), _kdd("pooled_logit_rise_test", 0.655)),
     "support_each_sd":      (0.00, 0.12),   # Lortie-Forgues & Inglis: average 0.06, many near zero
-    "independent_shift_sd": (0.0, 11 / 37),
+    "independent_shift_sd": (0.0, SAT_INDEPENDENT_GAP_SD["math"]),
+    "independent_reading_shift_sd": (0.0, SAT_INDEPENDENT_GAP_SD["reading"]),
 }
 UNCERTAINTY_DRAWS = 200
 # The single "best guess" for each ranged value is the MIDDLE of its range, so the
@@ -238,8 +246,12 @@ WEIGHT_SOURCES = {
                                  "0.405 log-odds in 2005-07, 0.655 in 2008-09."),
     "support_each_sd": ("SOURCE", "Lortie-Forgues & Inglis (2019), Educational Researcher 48(3):158-166."),
     "support_cap_sd": ("SOURCE", "Kraft (2020), Educational Researcher 49(4):241-253."),
-    "independent_shift_sd": ("SOURCE", "NAEP 2013 Grade 8 math, public 284 vs. Catholic 295 (NCEA summary); "
-                                       "SD 37 from NCES Digest Table 222.77."),
+    "independent_shift_sd": ("SOURCE", "SAT 2017 by school type, math: public 517 vs. independent 590 (College "
+                                       "Board via NCEA), converted with College Board's nationally "
+                                       "representative percentiles. Range 0 to 0.69 SD."),
+    "independent_reading_shift_sd": ("SOURCE", "SAT 2017 by school type, Evidence-Based Reading and Writing: "
+                                               "public 527 vs. independent 570 (College Board via NCEA), "
+                                               "converted the same way. Range 0 to 0.37 SD."),
     "best_success_rate": ("SOURCE", "Rosenshine (2012), Principles of Instruction, American Educator 36(1):12-39."),
 }
 
