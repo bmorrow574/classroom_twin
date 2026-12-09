@@ -447,49 +447,10 @@ def _number_box(where, label, lo, hi, key, default):
 
 
 def school_form(me: str, prof: dict, code: str) -> None:
-    """Type a school's SAT/ACT/ERB results, or have the SI read them from the school's public profile."""
-    how = st.radio("How", ["Type the numbers", "Read our school profile (PDF) with SI"], key="sf_how")
-    if how.startswith("Read"):
-        st.caption("Upload only your school's **public** school profile (the one sent to colleges). Never upload "
-                   "ERB score reports or anything with student names or scores.")
-        up = st.file_uploader("School profile (PDF)", type=["pdf"], key="sf_pdf")
-        if up is not None and st.button("Read it with SI", key="sf_read") and hosting.demo_can_use_si(st):
-            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-            path = UPLOAD_DIR / f"profile_{Path(up.name).name}"
-            path.write_bytes(up.getvalue())
-            try:
-                with st.spinner("Reading the school profile…"):
-                    res = reader.read_school_profile(path, ask_ai())
-                hosting.demo_spend_si(st)
-                found = [t for t in ("SAT", "ERB", "ACT") if t in res["tests"]]
-                st.session_state["sf_name"] = res["name"]
-                if res["class_year"]:
-                    st.session_state["sf_year"] = int(res["class_year"])
-                if res["code"] and not code:
-                    st.session_state["sf_code_found"] = res["code"]
-                if found:
-                    st.session_state["sf_test"] = found[0]
-                    for test in found:
-                        for part, v in res["tests"][test].items():
-                            for k in ("mean", "p25", "p75"):
-                                if v.get(k) not in (None, ""):
-                                    st.session_state[f"sf_{test}_{part}_{k}"] = float(v[k])
-                st.session_state["sf_read_result"] = res
-                st.rerun()
-            except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
-                st.error(f"The SI could not read the profile: {e}")
-        res = st.session_state.get("sf_read_result")
-        if res:
-            if res["tests"]:
-                st.info("The SI found these numbers. **Check each one against the profile** before you save. "
-                        + " ".join(f"{t}: “{v['quote']}”" for t, parts in res["tests"].items()
-                                   for v in parts.values()))
-            else:
-                st.warning("The SI found no SAT, ACT or ERB results it could confirm in this profile.")
-            if res["dropped"]:
-                st.caption("Left out (could not be confirmed in the profile): " + "; ".join(res["dropped"]))
-            if res.get("code") and res["code"] != school_scores.clean_code(code):
-                st.caption(f"The profile shows school code {res['code']}. Type it in the School code box above.")
+    """Type a school's SAT/ACT/ERB results. Nothing here is sent to the SI."""
+    st.caption("Ask your college counseling office for your school's SAT or ACT summary (average or middle 50%), "
+               "or your testing coordinator for ERB (CTP) **national-norm** percentiles. Typed numbers stay on "
+               "MIRROR's server and are never sent to the SI.")
     name = st.text_input("School name", key="sf_name")
     year = _number_box(st, "Graduating class the scores describe", 2010, 2030, "sf_year", 2025)
     test = st.selectbox("Test", ["SAT", "ACT", "ERB"], key="sf_test",
@@ -533,7 +494,6 @@ def school_form(me: str, prof: dict, code: str) -> None:
                 st.session_state["flash"] = "Saved. The school was sent to the project lead to check."
             except ValueError as e:
                 st.session_state["flash"] = f"Saved for your classes. Not added to the list: {e}"
-        st.session_state.pop("sf_read_result", None)
         st.rerun()
 
 
@@ -559,7 +519,7 @@ def school_box(me: str, school_type: str) -> dict | None:
         st.success(f"Using {who}. {school_scores.describe_levels(levels)}. The class is built to match.")
         st.caption(levels["note"])
     elif code.strip():
-        st.caption("This school isn't on MIRROR's list yet. Type its numbers or read its school profile below.")
+        st.caption("This school isn't on MIRROR's list yet. You can type its numbers below.")
     if not levels:
         st.caption("No school numbers: " + ("independent-school students start a little above the national "
                                             "average (national SAT gap; see “How the numbers work”)."

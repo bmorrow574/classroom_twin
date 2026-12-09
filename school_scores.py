@@ -6,8 +6,9 @@ How it works
      NATIONAL percentile with the tables below, then into SD units (0 = national average) with the normal curve.
   2. The class is built so its average equals the school's level. If the 25th and 75th percentiles are given,
      the spread matches them too (the middle 50% of a normal curve is 1.349 SD wide).
-  3. Nothing here calls the SI. The SI is used only when a teacher uploads a school profile to READ the
-     numbers (reader.read_school_profile), and the teacher confirms them.
+  3. Nothing about a school is ever sent to the SI. Teachers type the numbers (from their college counseling
+     office's SAT/ACT summary or their ERB national-norm percentiles). A profile upload read by the SI was
+     removed on Dec 9: many schools publish no scores, and profiles carry staff names and contact details.
 
 Assumptions to state in the paper
   - SAT and ACT are taken in grades 11-12. MIRROR assumes a school stands in the same place relative to the

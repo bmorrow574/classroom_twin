@@ -26,8 +26,9 @@ under that name, separately from other teachers'.
 
 **Step 3: Describe your class.** Still in the sidebar:
 - **2 · School:** pick your school type. Optional: open **Your school's test scores**, type your school code,
-  and MIRROR fills in your school's SAT, ACT or ERB results if it knows them. Otherwise type them from your
-  school profile, or let the SI read the profile PDF. The synthetic class is then built to match your school.
+  and MIRROR fills in your school's SAT, ACT or ERB results if it knows them. Otherwise type them (ask your
+  college counseling office or testing coordinator; ERB must be national-norm percentiles). They are never
+  sent to the SI. The synthetic class is then built to match your school.
 - **3 · Subject:** tick **Subjects you teach** (you can pick more than one), then pick this assignment's subject.
 - **4 · Class:** pick the grade and the number of students. The students are made up (synthetic). MIRROR never asks
   for real student information.
