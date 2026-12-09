@@ -650,7 +650,8 @@ with st.sidebar:
     else:
         grade = st.selectbox("Course grade level", sorted(class_grades), key="course_grade",
                              format_func=lambda g: f"Grade {g}")
-    n_students = st.slider("Number of students", 20, 30, samples.N_STUDENTS)
+    n_students = st.slider("Number of students", 4, 30, samples.N_STUDENTS,
+                           help="Classes under 20 sit in a room of 20 desks; the extra desks stay empty.")
     seed = st.number_input("Which synthetic class", 1, 9999, samples.SEED,
                            help="Each number creates a different set of synthetic students with the same settings.")
     st.markdown("### 5 · This lesson")

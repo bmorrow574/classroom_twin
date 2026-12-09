@@ -52,8 +52,8 @@ class Desk:
 
 class Classroom:
     def __init__(self, n_desks: int = 24, columns: int = 6):
-        if not 20 <= n_desks <= 30:
-            raise ValueError("This classroom is designed for 20-30 desks.")
+        if not 4 <= n_desks <= 30:
+            raise ValueError("This classroom is designed for 4-30 desks.")
         self.desks = self._layout_desks(n_desks, columns)
 
     # -- layout -----------------------------------------------------------

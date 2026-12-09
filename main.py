@@ -31,7 +31,7 @@ from students import generate_class
 # ---------------- Settings you can change ----------------
 SCHOOL_TYPE = "public"        # "public" or "independent" (see calibration.SCHOOL_TYPES)
 GRADES = (9,)                 # one grade, or several for a mixed-grade class
-N_STUDENTS = 24               # 20-30
+N_STUDENTS = 24               # 4-30
 SEED = 42                     # change for a different (random) class
 SEATING_CHART = Path("seating_chart.csv")
 
