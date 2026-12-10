@@ -105,9 +105,7 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
     ch: list[Change] = []
     w = subjects.words(a.subject)
     if not a.scaffolded:
-        ch.append(Change("scaffolded", "Add scaffolding (hints, break problems into smaller steps)" if w["is_math"]
-                         else f"Add scaffolding (guiding questions or sentence starters; break {w['items']} into "
-                              f"smaller parts)", {"scaffolded": True}))
+        ch.append(Change("scaffolded", w["scaffold_label"], {"scaffolded": True}))
     if not a.worked_examples:
         ch.append(Change("worked_examples", f"Add a {w['example']} before the {w['items']}",
                          {"worked_examples": True}))

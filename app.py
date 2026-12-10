@@ -316,8 +316,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         if offered is not None:
             tp.record_choice(profile, base.name, offered, changes, [], extra_note)
         try:
-            with st.spinner("Rewriting, then solving every problem three times and checking the math…" if w["is_math"]
-                            else f"Rewriting, then answering every {w['item']} three times and comparing with the key…"):
+            with st.spinner(f"Rewriting, then {w['check_message']}…"):
                 res = rewriter.check_rewrite(src, base.subject, changes, ask_ai(), teacher_key, notes,
                                              f"{version_label} version" if version_label else "", base.grade,
                                              base.language, with_prior(lesson_notes))
@@ -358,12 +357,12 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.caption(f"Graph grids: {rw['grids_original']} in the original, {rw['grids_revised']} in this version.")
 
     table = pd.DataFrame([{"#": x["id"], w["Item"]: x["text"], "Answer key": x["answer"],
-                           ("3 SI solutions" if w["is_math"] else "3 SI answers"): " | ".join(a or "—" for a in x["solves"]),
+                           ("3 SI solutions" if w["algebra"] else "3 SI answers"): " | ".join(a or "—" for a in x["solves"]),
                            "Program check": {"pass": "passed", "fail": "FAILED", "n/a": "—"}[x["program"]],
                            "Status": {"ok": "Agreed", "flag": "FLAGGED", "teacher": "You check"}[x["status"]],
                            "Why": "; ".join(x["reasons"])} for x in checks])
-    if not w["is_math"]:
-        table = table.drop(columns=["Program check"])        # the algebra check is for math only
+    if not w["algebra"]:
+        table = table.drop(columns=["Program check"])        # no algebra check in this subject
     st.dataframe(table, hide_index=True, width="stretch")
 
     flagged = [x for x in checks if x["status"] == "flag"]
@@ -375,7 +374,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 st.markdown(f"{w['Item']} {x['id']} — " + "; ".join(x["reasons"]))
                 prob = next(p for sec in rw["sections"] for p in sec["problems"] if p["id"] == x["id"])
                 cc = st.columns([3, 3, 2])
-                plabel = ("Problem (math goes between $ signs)" if w["is_math"] else w["Item"])
+                plabel = w["Item"] + (" (math goes between $ signs)" if w["algebra"] else "")
                 edits[x["id"]] = (cc[0].text_area(plabel, prob["text"],
                                                   key=f"{key}_t{x['id']}", height=80),
                                   cc[1].text_area("Hint (leave empty for none)", prob.get("hint", ""),
@@ -387,7 +386,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                         if p["id"] in edits:
                             p["text"], p["hint"], p["answer"] = edits[p["id"]]
                             p["original_key_answer"] = ""
-                with st.spinner("Solving three more times and checking…" if w["is_math"]
+                with st.spinner("Solving three more times and checking…" if w["item"] == "problem" and w["algebra"]
                                 else "Answering three more times and comparing…"):
                     solves = rewriter.solve_three_times(rw, ask_ai())
                     res["checks"] = rewriter.check_all(rw, solves)
