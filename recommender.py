@@ -40,7 +40,7 @@ import pandas as pd
 
 import calibration as cal
 import subjects
-from assignments import Assignment, _jittered, predict_student
+from assignments import ASSIGNMENT_TYPES, Assignment, _jittered, predict_student
 from students import Student
 
 # ---------------- Settings you can change ----------------
@@ -130,7 +130,35 @@ def possible_changes(students: list[Student], a: Assignment) -> list[Change]:
                          {"math_demand": a.math_demand - 1}))
     if not a.group_work:
         ch.append(Change("group_work", "Have students work with a partner or group", {"group_work": True}))
-    return ch
+    return _allowed(ch, a)
+
+
+def _change_id(c: Change, a: Assignment) -> str:
+    if c.setting == "feedback":
+        return "feedback_immediate" if c.edits["feedback"] == "immediate" else "feedback_end"
+    if c.setting == "difficulty":
+        return "harder" if c.edits["difficulty"] > a.difficulty else "easier"
+    return c.setting
+
+
+def _allowed(changes: list[Change], a: Assignment) -> list[Change]:
+    """Keep only the changes the subject file allows for this assignment type, in the subject file's wording.
+    The list is set by the team in subject_packs/<subject>.json ("suggestions"). A subject file without a list
+    allows every change (older files)."""
+    rules = subjects.pack(a.subject).get("suggestions")
+    if rules is None:
+        return changes
+    by_id = {r["change"]: r for r in rules}
+    out = []
+    for c in changes:
+        r = by_id.get(_change_id(c, a))
+        if r is None:
+            continue
+        allowed = r.get("allowed_for", [])
+        if a.assignment_type not in allowed and not (a.assignment_type not in ASSIGNMENT_TYPES and "Custom" in allowed):
+            continue
+        out.append(replace(c, label=r["label"]) if r.get("label") else c)
+    return out
 
 
 def apply_changes(a: Assignment, changes: list[Change]) -> Assignment:

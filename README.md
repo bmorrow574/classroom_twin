@@ -53,7 +53,9 @@ From the moment a teacher uploads a blank assignment:
    above the assignment's reading level, skills the notes don't teach, and problems with no answer in the key.
 5. **Predictions for a synthetic class like yours.** Percent correct for each student and the class, with reasons
    and a likely range, using NAEP's own formula and published effect sizes.
-6. **Suggestions.** MIRROR tries every change (and combinations) and shows which help this class most.
+6. **Suggestions.** MIRROR tries every change (and combinations) and shows which help this class most. Which
+   changes may be suggested, for which assignment types, is set by the team in each subject's file (for example,
+   no group work for homework or tests, and no "make the problems easier" in math).
 7. **A checked rewrite.** The SI rewrites with only the changes the teacher ticked. Every problem is solved three
    more times by the SI without the key, math is checked by the program with algebra, and disagreements are
    flagged. The Word download stays locked until the teacher confirms they read it.
@@ -87,6 +89,8 @@ The SI's job is constrained by the program, not just by its instructions:
 * A "not there" claim (for example, "no answer in the key") counts only if **both reads** make it
 * A setting without a verified answer gets a stated default from the assumptions sheet and is **always flagged**
 * Reading level is computed by the program, not the SI
+* Answer keys and teacher notes are read from pictures of the pages, so **handwritten answers** and pen marks
+  added on a tablet are included (the typed text layer of a PDF leaves handwriting out)
 
 ### The Teacher Decides
 
@@ -176,8 +180,13 @@ All values and their sources are in `calibration.py`; team-set values are in `as
      How many opportunities a class day is worth is a team-set value in `assumptions.json`
    * an independent school with no scores entered: math 0 to +0.69 SD, reading 0 to +0.37 SD (2017 SAT gap)
    * a different grade in a mixed class (Bloom et al., 2008)
-4. **Likely range.** 200 reruns with each value drawn from its published range; 10th–90th percentile.
-5. **Target.** About 80% correct (Rosenshine, 2012).
+4. **Taught math topics start from the classroom.** NAEP is taken by students who often haven't been taught the
+   topic yet. For a topic being taught or already taught, the starting point is real Algebra I students' first tries
+   during the unit (KDD Cup 2010; for example 74% right on linear equations), placed at difficulty level 2 (a
+   team-set value). Harder levels and stronger or weaker students still differ by NAEP's gaps. The NAEP check still
+   uses the national-test starting point.
+5. **Likely range.** 200 reruns with each value drawn from its published range; 10th–90th percentile.
+6. **Target.** About 80% correct (Rosenshine, 2012).
 
 Race and gender are never used to make predictions or names. They are used only to audit fairness.
 **Fictitious names** match the students' age: first names come from Social Security Administration baby-name
@@ -230,7 +239,7 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 | `grouping.py` | 1–4 versions per assignment, with a fairness table |
 | `classroom.py` | 3D classroom, desk colors, seating |
 | `teacher_profile.py` | Teacher preferences and confirmed topics, saved per teacher |
-| `subjects.py`, `subject_packs/*.json` | One settings file per subject (wording, rubric, rewrite rules) |
+| `subjects.py`, `subject_packs/*.json` | One settings file per subject (wording, rubric, rewrite rules, which changes may be suggested for which assignment types) |
 | `hosting.py` | Online sign-in, demo mode and its limits |
 | `naep_rate.py`, `validate.py`, `validate_gains.py` | NAEP rating and the validation report |
 | `main.py` | Runs everything from the terminal |
@@ -247,7 +256,7 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 | App | Streamlit |
 | Hosting | Render (Starter plan, 1 GB disk for saved work) |
 | Math checking | SymPy |
-| Documents | pypdf, python-docx |
+| Documents | pypdf, pypdfium2 (page pictures, including handwriting), python-docx |
 | 3D classroom | Plotly |
 | Runtime | Python 3 |
 
@@ -294,7 +303,9 @@ Values with no source  → only in assumptions.json, with who set them and why
   questions. Other subjects borrow the math difficulty scale, and their starting levels use reading and writing
   weights the team has not yet replaced with data.
 * NAEP Grade 8 Algebra difficulty is used for every math course, Grade 6 Math through Calculus.
-* The practice effect comes from Algebra I tutoring software with instant feedback; classroom practice may differ.
+* The practice effect and the during-the-unit starting point come from Algebra I tutoring software with instant
+  feedback, used mostly in schools that bought it; classroom practice and other classes may differ. The
+  during-the-unit start has not yet been checked against real class results.
 * The document comparison and topic list produce notes for the teacher; they don't change predictions.
 * Predictions are for synthetic students: use them to compare versions of an assignment, never to judge a real student.
 

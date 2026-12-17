@@ -62,6 +62,8 @@ class Assignment:
     language: str = ""                    # world language only: the target language (e.g. "Spanish")
     graded: bool = False                  # graded test or quiz (students try harder than on NAEP)
     taught: str = "taught"                # not_yet | being_taught | taught | review
+    start_point: str = "naep"             # "naep" (national test) | "during_unit" (taught math topics: real
+                                          # students' first tries during the unit; set by the app, never by NAEP)
     practice_opps: float = 0.0            # average practice opportunities on the content it builds on
                                           # ("Already taught" list; calibration.practice_opps)
     glossary: bool = False                # word bank / glossary of technical terms
@@ -143,11 +145,27 @@ def course_theta(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS) -> tupl
     return th, share
 
 
+def uses_during_unit(a: Assignment) -> bool:
+    """Taught math topics start from real students' first tries during the unit, not from the national test."""
+    return (a.start_point == "during_unit" and a.taught != "not_yet"
+            and subjects.pack(a.subject).get("skill_layer", False))
+
+
 def _p(theta: float, a: Assignment, w: dict) -> float:
-    logit = cal.NAEP_D * cal.NAEP_A * (theta - cal.DIFFICULTY_B[int(a.difficulty)])
-    if a.taught in ("not_yet", "being_taught"):
-        logit -= w["untaught_logit"]
-    logit += w.get("practice_logit_per_opp", 0.0) * min(cal.PRACTICE_CAP, max(0.0, a.practice_opps))
+    da = cal.NAEP_D * cal.NAEP_A
+    opps = min(cal.PRACTICE_CAP, max(0.0, a.practice_opps))
+    if uses_during_unit(a):
+        # Start: KDD Cup 2010 first-try success during the unit (tries 1-3, about 2 opportunities), placed at the
+        # team's anchor level; other levels and other students move by NAEP's difficulty and ability gaps.
+        early = cal.during_unit_success(a.skills)
+        anchor_b = cal.DIFFICULTY_B[int(cal.assume("during_unit_anchor_level"))]
+        logit = math.log(early / (1 - early)) + da * (theta - cal.DIFFICULTY_B[int(a.difficulty)] + anchor_b)
+        logit += w.get("practice_logit_per_opp", 0.0) * max(0.0, opps - 2)   # tries 1-3 are already in the start
+    else:
+        logit = da * (theta - cal.DIFFICULTY_B[int(a.difficulty)])
+        if a.taught in ("not_yet", "being_taught"):
+            logit -= w["untaught_logit"]
+        logit += w.get("practice_logit_per_opp", 0.0) * opps
     p = 1 / (1 + math.exp(-logit))
     if a.item_type == "mc":
         p = cal.MC_GUESS + (1 - cal.MC_GUESS) * p
@@ -191,13 +209,16 @@ def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
             factors.append("Not yet taught: uses the smallest measured drop; the real drop is likely bigger")
         elif a.taught == "being_taught":
             factors.append("Being taught now (early practice)")
+        if uses_during_unit(a):
+            factors.append(f"Taught topic: starts from real Algebra I students' first tries during the unit "
+                           f"({round(100 * cal.during_unit_success(a.skills))}% right; KDD Cup 2010)")
         if a.practice_opps > 0:
             factors.append(f"Practice on content it builds on (about {min(cal.PRACTICE_CAP, a.practice_opps):g} "
                            "practice opportunities)")
         if s.grade != a.grade:
             factors.append(f"Grade {s.grade} student in a grade {a.grade} course")
     else:
-        a = Assignment(**{**asdict(a), "taught": "taught", "practice_opps": 0.0})
+        a = Assignment(**{**asdict(a), "taught": "taught", "practice_opps": 0.0, "start_point": "naep"})
     p = _p(th, a, w)
     target = w["best_success_rate"]
     lo, hi = cal.assume("green_from"), cal.assume("blue_from")

@@ -238,6 +238,18 @@ def _kdd(key: str, default: float) -> float:
         return default
 
 
+def during_unit_success(skills: list[str]) -> float:
+    """Share of first tries that were right DURING the unit (tries 1-3), averaged over the assignment's skills.
+    Fitted by MIRROR from KDD Cup 2010 Algebra I tutor logs (data/kdd_fit.json, "early_success"). Skills not in
+    the data use the average over all fitted skills."""
+    try:
+        early = json.loads(KDD_FIT.read_text())["early_success"]
+    except Exception:
+        return 0.65                                   # Koedinger et al. (2023): median accuracy after instruction
+    vals = [early[k] for k in skills if k in early] or list(early.values())
+    return sum(vals) / len(vals)
+
+
 MODEL_WEIGHTS = {
     # Graded test or quiz vs. ungraded work. NAEP is a no-stakes test, so students try
     # harder when it counts. Wise & DeMars (2005), Educational Assessment 10(1):1-17: d ≈ 0.6.

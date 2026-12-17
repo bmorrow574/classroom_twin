@@ -379,7 +379,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             path = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
             path.write_bytes(up_key.getvalue())
             try:
-                text, _ = reader.get_text(path, ask_ai())
+                text, _ = reader.get_text(path, ask_ai(), handwriting=True)
                 reader.save_key_text(base.name, text)
                 st.rerun()
             except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
@@ -396,7 +396,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             path = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
             path.write_bytes(up_notes.getvalue())
             try:
-                text, _ = reader.get_text(path, ask_ai())
+                text, _ = reader.get_text(path, ask_ai(), handwriting=True)
                 reader.save_notes_text(base.name, text)
                 st.rerun()
             except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
@@ -731,6 +731,13 @@ with st.sidebar:
     time_u = t2.selectbox("Unit", ["minutes", "days"], key="time_u")
     taught = st.selectbox("Has this topic been taught?", TAUGHT, index=TAUGHT.index("taught"), key="taught_sel",
                           format_func=TAUGHT_NAMES.get)
+    own_dur = None
+    if taught != "not_yet":
+        own_dur = st.selectbox("How long has the class worked on this assignment's topic?", PRIOR_DURATIONS,
+                               index=None, placeholder="Pick one (no practice is counted until you do)",
+                               key=f"own_dur_{taught}",
+                               help="Counts as practice, like the topics under “Already taught”: predicted success "
+                                    "rises with each practice opportunity (fitted from real Algebra I student data).")
     _prof = tp.load(me) if me else {}
     _saved_prior = _prof.get("prior_topics", [])
     _saved_dur = _prof.get("prior_durations", {})
@@ -791,7 +798,8 @@ _lv_key = None if not school_levels else tuple((k, tuple(round(x, 4) for x in sc
 profile = (school_type, tuple(class_grades), tuple(sorted((rates or {}).items())), _lv_key)
 students = generate_class(n_students, seed=int(seed), school_type=school_type, grades=class_grades, rates=rates,
                           levels=school_levels)
-CONTEXT = dict(grade=int(grade), taught=taught, practice_opps=cal.practice_opps([d for _, d in prior_rows]),
+CONTEXT = dict(grade=int(grade), taught=taught, start_point="during_unit",
+               practice_opps=cal.practice_opps(([own_dur] if own_dur else []) + [d for _, d in prior_rows]),
                assignment_type=a_type, course=course, topic=topic,
                minutes=int(time_n) * (1 if time_u == "minutes" else 0), days=int(time_n) if time_u == "days" else 0,
                graded=a_type == "Graded Assessment (test/quiz)", teacher=teacher.strip(), criteria=custom_criteria)
@@ -871,12 +879,12 @@ with tab_upload:
                 with st.spinner("Reading your answer key…"):
                     kpath = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
                     kpath.write_bytes(up_key.getvalue())
-                    key_txt = reader.get_text(kpath, caller)[0]
+                    key_txt = reader.get_text(kpath, caller, handwriting=True)[0]
             if up_notes is not None:
                 with st.spinner("Reading your lesson notes…"):
                     npath = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
                     npath.write_bytes(up_notes.getvalue())
-                    notes_txt = reader.get_text(npath, caller)[0]
+                    notes_txt = reader.get_text(npath, caller, handwriting=True)[0]
             with st.spinner("Reading the assignment twice and checking every answer against the page…"):
                 result = reader.analyze(path, caller, subject, int(grade), language, key_txt, with_prior(notes_txt))
                 final, flags = reader.auto_settings(result)
@@ -989,6 +997,13 @@ with tab_predict:
   chance = c + (1 − c) / (1 + e^(−1.7 × {cal.NAEP_A} × (level − difficulty))). The difficulty of each level 1–5 is the
   middle difficulty of one fifth of 70 real NAEP 2022 Grade 8 algebra questions; c = {cal.MC_GUESS} for multiple
   choice (NAEP's median guessing value) and 0 otherwise.
+- **Taught math topics start from the classroom, not the national test.** NAEP is taken by students who often
+  haven't been taught the topic yet. When the topic is being taught or already taught, the starting point is real
+  Algebra I students' first tries **during the unit** (KDD Cup 2010 tutor data, fitted by MIRROR; for example
+  {round(100 * cal.during_unit_success(['linear_equations']))}% right on linear equations), placed at difficulty level
+  {int(cal.assume('during_unit_anchor_level'))} (your team's choice in assumptions.json). Harder levels and weaker or
+  stronger students still differ by NAEP's gaps, and practice beyond the first few tries adds on. The NAEP check
+  (tab 7) still uses the national-test starting point.
 - **Student level** = a hidden number for each synthetic student (0 = national average for their grade). Group
   differences come from NAEP 2013. It moves for: a **graded test/quiz** (+{w['graded_boost_sd']:.2f} SD; range
   {cal.RANGES['graded_boost_sd'][0]}–{cal.RANGES['graded_boost_sd'][1]}), each **support** that fits the student
@@ -1161,7 +1176,9 @@ with tab_suggest:
 
         st.markdown("#### Choose the changes")
         st.caption("Suggested changes are ticked. Untick any you don't want, or tick others. "
-                   + ("Your past choices are shown under each change." if tp.acceptance(prof_data) else ""))
+                   + ("Your past choices are shown under each change. " if tp.acceptance(prof_data) else "")
+                   + f"Which changes are offered for {base.assignment_type} in {subjects.label(base.subject)} is set "
+                     f"by your team in subject_packs/{subjects.canonical(base.subject)}.json.")
         plan_labels = [p["change"] for p in rec["plan"] or []]
         singles = rec["singles"]
         offered = [dict(change=r["change"], setting=r["setting"]) for _, r in singles.iterrows()

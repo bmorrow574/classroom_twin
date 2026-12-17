@@ -49,5 +49,120 @@
     "multiple choice: ONLY the letter",
     "a fill-in or translation with one right answer: that exact answer in the target language, with accents",
     "open-ended (write, describe): start with \"Key points:\" and list what a strong answer includes"
-  ]
+  ],
+  "suggestions": [
+    {
+      "change": "worked_examples",
+      "label": null,
+      "allowed_for": [
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "scaffolded",
+      "label": null,
+      "allowed_for": [
+        "Graded Assessment (test/quiz)",
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "feedback_immediate",
+      "label": "Let students check each answer as they go (answers posted, online auto-check, or checked in class)",
+      "allowed_for": [
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "feedback_end",
+      "label": "Provide an answer key at the end",
+      "allowed_for": [
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "group_work",
+      "label": "Have students work with a partner or group",
+      "allowed_for": [
+        "Long-Term Project (group)",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "glossary",
+      "label": "Add a word bank / glossary of the technical terms",
+      "allowed_for": [
+        "Graded Assessment (test/quiz)",
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "easier",
+      "label": null,
+      "allowed_for": [
+        "Graded Assessment (test/quiz)",
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "harder",
+      "label": null,
+      "allowed_for": [
+        "Graded Assessment (test/quiz)",
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    },
+    {
+      "change": "math_demand",
+      "label": null,
+      "allowed_for": [
+        "Graded Assessment (test/quiz)",
+        "Long-Term Project (individual)",
+        "Long-Term Project (group)",
+        "Homework",
+        "Classwork (graded)",
+        "Classwork (ungraded)",
+        "Custom"
+      ]
+    }
+  ],
+  "suggestions_set_by": "Claude (default) - needs team review",
+  "suggestions_note": "Which changes MIRROR may suggest, and for which assignment types. 'change' must be one of: worked_examples, scaffolded, feedback_immediate, feedback_end, group_work, glossary, easier, harder, math_demand. 'label' is the wording teachers see (null = MIRROR's default wording). Remove a line to stop MIRROR suggesting that change in this subject."
 }

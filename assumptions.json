@@ -410,12 +410,26 @@
       "set_by": "Barbara Morrow",
       "date_set": "2026-12-17",
       "reason": "Assignments can cover more than 8 topics; 15 to be safe."
+    },
+    {
+      "id": "during_unit_anchor_level",
+      "question": "For a topic already being taught or taught (math), which difficulty level (1-5) do real students' first tries during the unit describe?",
+      "value": 2,
+      "allowed": [
+        1,
+        5
+      ],
+      "affects": "Math predictions for taught topics: the starting point comes from KDD Cup 2010 Algebra I students' first tries during the unit, placed at this level; harder levels are lower by NAEP's difficulty gaps.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "KDD success is counted per STEP of a tutor problem, which is closest to a one- or two-step problem (level 2 in the math rubric). Level 3 would be more generous; level 1 more cautious."
     }
   ],
   "not_numbers_but_still_assumptions": [
     "NAEP Grade 8 Algebra question difficulty is used for every math course and grade (Grade 6 Math through Calculus). Only Grade 8 Algebra was checked against real results (47 NAEP questions).",
     "The practice boost comes from Algebra I tutoring software with instant feedback (KDD Cup 2010) and is used for every math course and for classroom work.",
     "A school's SAT/ACT/ERB standing is assumed to be the same in earlier grades, and a graduating class stands in for current students.",
-    "Everything in 'Already taught' is treated as content the assignment builds on; the boost is the average across the topics listed."
+    "Everything in 'Already taught' is treated as content the assignment builds on; the boost is the average across the topics listed.",
+    "For taught math topics, the KDD Cup 2010 Algebra I students (schools using Carnegie Learning's tutor) are assumed to be like a national-average class; MIRROR's school and student differences are added on top."
   ]
 }

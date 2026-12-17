@@ -287,8 +287,54 @@ def strip_decorative(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", text)
 
 
-def get_text(path: Path, ask_ai) -> tuple[str, str]:
-    """Returns (text, how it was obtained), with emoji and decorative symbols removed."""
+HANDWRITING_PROMPT = ("Transcribe EVERYTHING on these pages, both printed text and handwriting, in reading order. "
+                      "This is a teacher's answer key or lesson notes, so handwritten answers, worked steps and notes "
+                      "matter most: put each handwritten answer on the same line as the problem it belongs to (for "
+                      "example: 1. 3x + 5 = 20    x = 5). Keep problem numbers and letters exactly as printed. Write math "
+                      "as plain text (for example 3(x - 2) = 2x + 4, x^2, 3/4). If a handwritten mark cannot be read, "
+                      "write [unreadable]. Skip decorative pictures and emoji. Do not solve, correct, add or summarize "
+                      "anything. Output only the transcription.")
+MAX_HANDWRITING_PAGES = 12
+
+
+def page_images(path: Path, scale: float = 2.0) -> list[bytes]:
+    """Each PDF page drawn as a PNG, INCLUDING pen and highlighter marks added on a tablet (annotations).
+    The typed text layer of a PDF leaves out handwriting, so keys and notes are read from these pictures."""
+    import io
+    import pypdfium2 as pdfium
+    pdf = pdfium.PdfDocument(str(path))
+    out = []
+    for i in range(min(len(pdf), MAX_HANDWRITING_PAGES)):
+        img = pdf[i].render(scale=scale, may_draw_forms=True, draw_annots=True).to_pil()
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, format="PNG")
+        out.append(buf.getvalue())
+    return out
+
+
+def get_text(path: Path, ask_ai, handwriting: bool = False) -> tuple[str, str]:
+    """Returns (text, how it was obtained), with emoji and decorative symbols removed.
+    handwriting=True (answer keys and teacher notes): PDFs and pictures are read from the page images by the SI,
+    printed AND handwritten parts, instead of from the PDF's typed text layer (which has no handwriting)."""
+    if handwriting and path.suffix.lower() == ".pdf":
+        try:
+            pages = page_images(path)
+            blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                   "data": base64.b64encode(b).decode()}} for b in pages]
+        except Exception:                       # noqa: BLE001 — fall back to sending the PDF itself
+            pages, blocks = [], [{"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                                 "data": base64.b64encode(path.read_bytes()).decode()}}]
+        text = ask_ai(blocks + [{"type": "text", "text": HANDWRITING_PROMPT}])
+        how = "SI transcription of the pages, printed and handwritten" + (
+            f" (first {MAX_HANDWRITING_PAGES} pages)" if len(pages) == MAX_HANDWRITING_PAGES else "")
+        return strip_decorative(text), how
+    if handwriting and path.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
+        media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                 ".webp": "image/webp"}[path.suffix.lower()]
+        block = {"type": "image", "source": {"type": "base64", "media_type": media,
+                                             "data": base64.b64encode(path.read_bytes()).decode()}}
+        return strip_decorative(ask_ai([block, {"type": "text", "text": HANDWRITING_PROMPT}])), \
+            "SI transcription of image, printed and handwritten"
     text, how = _get_text(path, ask_ai)
     return strip_decorative(text), how
 
