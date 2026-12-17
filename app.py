@@ -30,6 +30,7 @@ import shutil
 from pathlib import Path
 
 import pandas as pd
+from datetime import date
 import streamlit as st
 
 import hosting
@@ -164,7 +165,8 @@ def nice_table(df: pd.DataFrame) -> pd.DataFrame:
 def summary_metrics(df: pd.DataFrame, before: pd.DataFrame | None = None):
     def m(d):
         out = dict(correct=d["pct_correct"].mean() * 100, zone=in_zone(d).mean() * 100,
-                   below=(d["pct_correct"] < 0.70).mean() * 100, above=(d["pct_correct"] > 0.90).mean() * 100)
+                   below=(d["pct_correct"] < cal.assume("green_from")).mean() * 100,
+                   above=(d["pct_correct"] > cal.assume("blue_from")).mean() * 100)
         if "pct_low" in d:
             out.update(low=d["pct_low"].mean() * 100, high=d["pct_high"].mean() * 100)
         return out
@@ -177,10 +179,10 @@ def summary_metrics(df: pd.DataFrame, before: pd.DataFrame | None = None):
     c[0].metric("Predicted correct (class)", f"{now['correct']:.0f}%", delta("correct", "{:+.0f} pts"),
                 help=(f"Likely range {now['low']:.0f}–{now['high']:.0f}%. " if "low" in now else "")
                 + "The range comes from drawing every sourced value from its published range.")
-    c[1].metric("In the 70–90% zone", f"{now['zone']:.0f}%", delta("zone", "{:+.0f} pts"),
+    c[1].metric(f"In the {round(100 * cal.assume('green_from'))}–{round(100 * cal.assume('blue_from'))}% zone", f"{now['zone']:.0f}%", delta("zone", "{:+.0f} pts"),
                 help="Students predicted near the 80% success target (Rosenshine, 2012).")
-    c[2].metric("Below 70%", f"{now['below']:.0f}%", delta("below", "{:+.0f} pts"))
-    c[3].metric("Above 90%", f"{now['above']:.0f}%", delta("above", "{:+.0f} pts"))
+    c[2].metric(f"Below {round(100 * cal.assume('green_from'))}%", f"{now['below']:.0f}%", delta("below", "{:+.0f} pts"))
+    c[3].metric(f"Above {round(100 * cal.assume('blue_from'))}%", f"{now['above']:.0f}%", delta("above", "{:+.0f} pts"))
 
 
 def setting_widget(setting: str, value, key: str, label: str | None = None, subject: str = "math"):
@@ -256,6 +258,103 @@ def save_assignment(a: Assignment, text: str | None = None, flash: str = ""):
     st.rerun()
 
 
+def _save_topics(lr: dict, chosen: list[str]) -> None:
+    """Save the topics the teacher confirmed: with the assignment, and in the teacher's topic bank."""
+    tps = lr.get("topics") or {"suggested": [], "dropped": 0}
+    tps = dict(tps, confirmed=list(dict.fromkeys(c.strip() for c in chosen if c.strip())),
+               confirmed_on=date.today().isoformat())
+    reader.save_topics(lr["name"], tps)
+    lr["topics"] = tps
+    me = st.session_state.get("teacher", "").strip()
+    if me and not DEMO:
+        prof = tp.load(me)
+        tp.bank_topics(prof, tps["confirmed"], lr["name"])
+        tp.save(prof)
+        st.session_state["flash"] = (f"Saved {len(tps['confirmed'])} topic(s) for “{lr['name']}”. They are now in your "
+                                     "“Already taught” list in the sidebar.")
+    else:
+        st.session_state["flash"] = f"Saved {len(tps['confirmed'])} topic(s) with “{lr['name']}”."
+
+
+def topics_panel(lr: dict) -> None:
+    """Tab 1, after reading: the SI's topics for the teacher to confirm."""
+    tps = lr.get("topics") or {"suggested": [], "dropped": 0, "confirmed": []}
+    options = [t["topic"] for t in tps["suggested"]]
+    st.markdown("##### Topics in this assignment")
+    if tps.get("confirmed"):
+        st.success("Confirmed: " + "; ".join(tps["confirmed"]) + f" ({tps.get('confirmed_on', '')}).")
+    if options:
+        st.caption("Found by the SI. Each one is backed by a quote the program found in the assignment"
+                   + (f" ({tps['dropped']} without a real quote were dropped)" if tps.get("dropped") else "")
+                   + ". Nothing is saved until you confirm it. You can also type a topic the SI missed.")
+    else:
+        st.caption("The SI found no topic it could back with a quote from the assignment. You can type your own.")
+    key = f"topics_sel_{reader._slug(lr['name'])}"
+    chosen = st.multiselect("Select the topics this assignment covers", options + [c for c in tps.get("confirmed", [])
+                                                                                   if c not in options],
+                            default=[c for c in tps.get("confirmed", [])], key=key, accept_new_options=True,
+                            placeholder="Pick from the list, or type a topic and press Enter")
+    c1, c2 = st.columns(2)
+    if c1.button("Confirm all topics in the assignment", key=f"{key}_all", type="primary", disabled=not options):
+        _save_topics(lr, options + [c for c in chosen if c not in options])
+        st.rerun()
+    if c2.button("Confirm selected topics", key=f"{key}_sel", disabled=not chosen):
+        _save_topics(lr, chosen)
+        st.rerun()
+    if tps["suggested"]:
+        with st.expander("Where each topic appears in the assignment"):
+            st.dataframe(pd.DataFrame([{"Topic": t["topic"], "Quote from the assignment": t["quote"]}
+                                       for t in tps["suggested"]]), hide_index=True, width="stretch")
+
+
+def compare_panel(cmp: dict | None, flags: list[str]) -> None:
+    """How the assignment, answer key and teacher notes compare (tab 1, after reading)."""
+    st.markdown("##### How your assignment, answer key and notes compare")
+    if flags:
+        st.warning("\n".join(f"- {f}" for f in flags))
+    elif cmp:
+        st.success("No differences found between your documents.")
+    if not cmp:
+        return
+    st.caption("Every item below is backed by quotes the program found in the documents. Anything the SI could not "
+               "back with a real quote was dropped" + (f" ({cmp['dropped']} dropped)" if cmp.get("dropped") else "")
+               + ". These are notes for you: they don't change the predicted percentages.")
+    with st.expander("Details"):
+        if cmp.get("has_notes"):
+            nr, ar = cmp.get("notes_reading") or {}, cmp.get("assignment_reading") or {}
+            nv = cmp.get("notes_vocab")
+            st.markdown(f"**Reading level** (computed by the program): notes about grade "
+                        f"{nr.get('grade_level', '?')}, assignment about grade {ar.get('grade_level', '?')}.  \n"
+                        f"**Technical vocabulary of the notes** (SI, 1-5): "
+                        + (f"{nv['value']}, hardest phrase “{nv['quote']}”"
+                           + ("" if nv.get("agree", True) else f" (the two reads said {nv['values'][0]} and "
+                              f"{nv['values'][1]})") if nv else "no rating could be backed by a quote"))
+            if cmp["terms"]:
+                kind = {"same": "Same word", "different": "Different word", "missing": "Not in notes"}
+                st.dataframe(pd.DataFrame([{"Assignment says": t["term"], "Your notes say": t["notes_term"] or "—",
+                                            "Match": kind[t["kind"]], "Quote from assignment": t["assignment_quote"],
+                                            "Quote from notes": t["notes_quote"]} for t in cmp["terms"]]),
+                             hide_index=True, width="stretch")
+            if cmp["skills_in_notes"]:
+                st.dataframe(pd.DataFrame([{"Skill the assignment uses": cal.SKILLS[k][0],
+                                            "Where your notes teach it": q or "Not found in your notes"}
+                                           for k, q in cmp["skills_in_notes"].items()]),
+                             hide_index=True, width="stretch")
+        if cmp.get("has_key"):
+            st.dataframe(pd.DataFrame([{"Problem": p["label"], "Quote from assignment": p["assignment_quote"],
+                                        "Answer in your key": p["key_quote"] or "No answer found"}
+                                       for p in cmp["problems"]]), hide_index=True, width="stretch")
+
+
+def privacy_ok(key: str) -> bool:
+    """Red warning before anything is uploaded to the SI. True once the teacher ticks the box."""
+    st.error("**Before you upload: this file is sent to the SI.** Remove every student name, teacher name, "
+             "school name, and any other information that identifies a person or a school (ID numbers, email "
+             "addresses, phone numbers, class periods with names, student work).", icon="🛑")
+    return st.checkbox("I checked: no personal or school-identifying information is in what I'm uploading.",
+                       key=f"privacy_{key}")
+
+
 # ---------------------------------------------------------------------------
 # The rewrite panel (used in tab 4 and for each version in tab 5)
 # ---------------------------------------------------------------------------
@@ -269,11 +368,13 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 "assignment in **1 · Assignment** to rewrite it.")
         return
     teacher_key = reader.key_text(base.name)
+    lesson_notes = reader.notes_text(base.name)
+    ok = privacy_ok(f"{key}_rw") if (not teacher_key or not lesson_notes) and not DEMO else True
     if not teacher_key and not DEMO:
         up_key = st.file_uploader("Your answer key for the original (optional). If you add one, the SI keeps your "
                                   "answers and any difference is flagged.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                   key=f"{key}_keyup")
-        if up_key is not None and st.button("Use this answer key", key=f"{key}_keybtn"):
+        if up_key is not None and st.button("Use this answer key", key=f"{key}_keybtn", disabled=not ok):
             UPLOAD_DIR.mkdir(exist_ok=True)
             path = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
             path.write_bytes(up_key.getvalue())
@@ -286,12 +387,11 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     else:
         st.caption("Using your answer key for this assignment.")
 
-    lesson_notes = reader.notes_text(base.name)
     if not lesson_notes and not DEMO:
         up_notes = st.file_uploader("Your notes for this lesson (optional). The SI keeps the rewrite consistent "
                                     "with them.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                     key=f"{key}_notesup")
-        if up_notes is not None and st.button("Use these notes", key=f"{key}_notesbtn"):
+        if up_notes is not None and st.button("Use these notes", key=f"{key}_notesbtn", disabled=not ok):
             UPLOAD_DIR.mkdir(exist_ok=True)
             path = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
             path.write_bytes(up_notes.getvalue())
@@ -647,8 +747,9 @@ with st.sidebar:
                           key=f"prior_dur_{reader._slug(_ph)}")
         prior_rows.append((_ph, _d))
     if prior:
-        st.caption("The SI reads this list with the assignment and builds on it when it rewrites. It doesn't change "
-                   "the predicted percentages: no published study gives a size for this.")
+        st.caption("Each topic counts as practice: students' predicted success rises with each practice opportunity "
+                   "(fitted from real Algebra I student data). How many opportunities a class day is worth is set by "
+                   "your team in assumptions.json. The SI also reads this list and builds on it when it rewrites.")
     if me and prior_rows and (set(prior) - set(_saved_prior) or any(_saved_dur.get(a) != b for a, b in prior_rows)):
         _prof["prior_topics"] = sorted(set(_saved_prior) | set(prior), key=str.lower)
         _prof["prior_durations"] = {**_saved_dur, **dict(prior_rows)}
@@ -690,7 +791,8 @@ _lv_key = None if not school_levels else tuple((k, tuple(round(x, 4) for x in sc
 profile = (school_type, tuple(class_grades), tuple(sorted((rates or {}).items())), _lv_key)
 students = generate_class(n_students, seed=int(seed), school_type=school_type, grades=class_grades, rates=rates,
                           levels=school_levels)
-CONTEXT = dict(grade=int(grade), taught=taught, assignment_type=a_type, course=course, topic=topic,
+CONTEXT = dict(grade=int(grade), taught=taught, practice_opps=cal.practice_opps([d for _, d in prior_rows]),
+               assignment_type=a_type, course=course, topic=topic,
                minutes=int(time_n) * (1 if time_u == "minutes" else 0), days=int(time_n) if time_u == "days" else 0,
                graded=a_type == "Graded Assessment (test/quiz)", teacher=teacher.strip(), criteria=custom_criteria)
 
@@ -744,6 +846,7 @@ with tab_upload:
                 "assignment (PDF, Word file, screenshot, or text file). "
                 "The SI reads it twice, checks every answer against the page, and fills in the settings for you. "
                 "You don't have to rate anything. Change the subject in the sidebar.")
+    ok_upload = privacy_ok("tab1")
     up = st.file_uploader("Assignment file", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_assign")
     up_key = st.file_uploader("Answer key (optional)", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"], key="up_key",
                               help="The SI reads it with the assignment, and uses it again when it rewrites this "
@@ -755,7 +858,9 @@ with tab_upload:
                                      "every setting must still be backed by a quote from the assignment itself.")
     if DEMO:
         st.caption(f"Demo: reading an assignment uses 1 SI use. You have {hosting.demo_uses_left(st)} left.")
-    if up is not None and st.button("Read it", type="primary") and hosting.demo_can_use_si(st):
+    if up is not None and not ok_upload:
+        st.caption("Tick the box under the red warning to read this assignment.")
+    if up is not None and st.button("Read it", type="primary", disabled=not ok_upload) and hosting.demo_can_use_si(st):
         UPLOAD_DIR.mkdir(exist_ok=True)
         path = UPLOAD_DIR / Path(up.name).name
         path.write_bytes(up.getvalue())
@@ -785,8 +890,28 @@ with tab_upload:
                     reader.save_key_text(saved.name, key_txt)
                 if notes_txt:
                     reader.save_notes_text(saved.name, notes_txt)
+            cmp, cmp_flags = None, []
+            if key_txt or notes_txt:
+                with st.spinner("Comparing your assignment, answer key and notes (two reads, every quote checked)…"):
+                    try:
+                        cmp = reader.compare_documents(result["text"], caller, subject, int(grade), key_txt,
+                                                       notes_txt, final.get("skills") or [])
+                        reader.save_compare(saved.name, cmp)
+                        cmp_flags = reader.compare_flags(cmp, final.get("vocab_load"))
+                    except Exception as e:      # noqa: BLE001 — the reading itself is already saved
+                        traceback.print_exc()
+                        cmp_flags = [f"The comparison of your documents could not run ({type(e).__name__}). "
+                                     "The assignment itself was read and saved."]
+            topics = None
+            with st.spinner("Listing the topics in this assignment (every topic checked against the page)…"):
+                try:
+                    topics = reader.extract_topics(result["text"], caller, subject, int(grade))
+                    reader.save_topics(saved.name, topics)
+                except Exception:              # noqa: BLE001 — the reading itself is already saved
+                    traceback.print_exc()
             st.session_state["last_read"] = dict(result=result, final=final, flags=flags, name=saved.name,
-                                                 file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt))
+                                                 file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt),
+                                                 cmp=cmp, cmp_flags=cmp_flags, topics=topics)
             st.session_state["pending_select"] = saved.name
             hosting.demo_spend_si(st)
             st.rerun()
@@ -810,6 +935,9 @@ with tab_upload:
                               (False, False): ""}[(bool(lr.get("has_key")), bool(lr.get("has_notes")))])
         if lr["flags"]:
             st.warning("Worth a look:\n\n" + "\n".join(f"- {f}" for f in lr["flags"]))
+        topics_panel(lr)
+        if lr.get("cmp") or lr.get("cmp_flags"):
+            compare_panel(lr.get("cmp"), lr.get("cmp_flags") or [])
         with st.expander("Fix a setting (optional)", expanded=bool(lr["flags"])):
             with st.form("fix_form"):
                 new_name = st.text_input("Assignment name", value=lr["name"])
@@ -865,7 +993,11 @@ with tab_predict:
   differences come from NAEP 2013. It moves for: a **graded test/quiz** (+{w['graded_boost_sd']:.2f} SD; range
   {cal.RANGES['graded_boost_sd'][0]}–{cal.RANGES['graded_boost_sd'][1]}), each **support** that fits the student
   (+{w['support_each_sd']:.2f} SD, all supports together at most {w['support_cap_sd']:.2f}), a **topic not yet
-  practiced** (−{w['untaught_logit']:.2f} log-odds, fitted from KDD Cup 2010 data), an **independent school**
+  practiced** (−{w['untaught_logit']:.2f} log-odds, fitted from KDD Cup 2010 data), **practice on content the
+  assignment builds on** (the "Already taught" list: +{w['practice_logit_per_opp']:.3f} log-odds per practice
+  opportunity, range {cal.RANGES['practice_logit_per_opp'][0]:.3f}–{cal.RANGES['practice_logit_per_opp'][1]:.3f},
+  fitted from the same KDD Cup 2010 data; days are turned into opportunities by your team's assumptions below), an
+  **independent school**
   (math +0 to {cal.RANGES['independent_shift_sd'][1]:.2f} SD, reading +0 to
   {cal.RANGES['independent_reading_shift_sd'][1]:.2f} SD, from the 2017 SAT gap between independent- and
   public-school test takers) and a **different grade** from the course (Bloom et al., 2008). If you enter your
@@ -881,6 +1013,11 @@ with tab_predict:
 These are predictions for **synthetic** students. Use them to compare versions of an assignment, not to judge
 a real student. The full explanation is in MIRROR_v4_how_it_works.docx.
 """)
+        st.markdown("**Assumptions set by your team** (from `assumptions.json`; no published source gives these values)")
+        st.dataframe(pd.DataFrame([{"Assumption": r["question"], "Value": r["value"], "Set by": r["set_by"],
+                                    "Date": r["date_set"], "Why": r["reason"]}
+                                   for r in cal.ASSUMPTIONS.values()]), hide_index=True, width="stretch")
+        st.markdown("**Other assumptions (not single numbers):**\n" + "\n".join(f"- {x}" for x in cal.NOTED_ASSUMPTIONS))
 
     left, right = st.columns([3, 2])
     with left:

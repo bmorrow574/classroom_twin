@@ -17,6 +17,43 @@ import json
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
+# 0. ASSUMPTIONS — values with no published source, set by the team in assumptions.json.
+#    Nothing in the code may set these; if the sheet is missing or a value is out of range,
+#    MIRROR stops instead of guessing.
+# ---------------------------------------------------------------------------
+ASSUMPTIONS_FILE = Path(__file__).with_name("assumptions.json")
+
+
+class AssumptionError(RuntimeError):
+    pass
+
+
+def _load_assumptions() -> dict:
+    if not ASSUMPTIONS_FILE.exists():
+        raise AssumptionError("assumptions.json is missing from the classroom_twin folder. MIRROR will not run "
+                              "without it, because it will not guess the values your team sets there.")
+    rows = json.loads(ASSUMPTIONS_FILE.read_text())["assumptions"]
+    out = {}
+    for r in rows:
+        lo, hi = r["allowed"]
+        v = r["value"]
+        if not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise AssumptionError(f"assumptions.json: '{r['id']}' is {v!r}; it must be a number from {lo} to {hi}.")
+        out[r["id"]] = r
+    return out
+
+
+ASSUMPTIONS = _load_assumptions()
+NOTED_ASSUMPTIONS = json.loads(ASSUMPTIONS_FILE.read_text()).get("not_numbers_but_still_assumptions", [])
+
+
+def assume(key: str) -> float:
+    """The team's value for one assumption (KeyError if the sheet doesn't define it)."""
+    if key not in ASSUMPTIONS:
+        raise AssumptionError(f"assumptions.json has no '{key}'. Add it to the sheet; the code may not set it.")
+    return float(ASSUMPTIONS[key]["value"])
+
+# ---------------------------------------------------------------------------
 # Grades  [SETTING]
 # ---------------------------------------------------------------------------
 GRADES = tuple(range(6, 13))      # grades a teacher can choose
@@ -148,8 +185,9 @@ SCHOOL_TYPES = {
         frl=0.0,          # independent schools do not use the lunch program
         aid=0.262,        # NAIS 2024-25: median 26.2% of students receive financial aid (shown only; no
                           # source links aid to achievement, so it does NOT change predictions)
-        ell=0.106, iep=0.15, plan_504=0.03,   # [SETTING] no national independent-school source found;
-                                              # public rates are the default — replace with your school's
+        # No national independent-school source found: the team sets these in assumptions.json.
+        ell=assume("independent_ell_rate"), iep=assume("independent_iep_rate"),
+        plan_504=assume("independent_504_rate"),
         # Independent-school students start between the national average (0) and the SAT gap between
         # independent- and public-school test takers (MODEL_WEIGHTS / RANGES below). Used only when the
         # school has not entered its own SAT/ACT/ERB results (school_scores.py), which replace it.
@@ -207,6 +245,12 @@ MODEL_WEIGHTS = {
     # Topic not yet fully practiced. Fitted by us from KDD Cup 2010 (Carnegie Learning) logs:
     # first-try success rises 0.405 log-odds from tries 1-3 to tries 7-11 (same students).
     "untaught_logit":      _kdd("pooled_logit_rise", 0.405),
+    # Practice on the content an assignment builds on ("Already taught" list). Each practice opportunity
+    # raises first-try success by a fixed step on the log-odds scale. Fitted from the same KDD Cup 2010
+    # logs: the rise above happens over 7 tries (tries 1-3 vs. 7-11), so one try = rise / 7.
+    # Koedinger et al. (2023), PNAS 120(13):e2221311120, find the same kind of steady per-try gain
+    # across 27 datasets (about 65% -> 80% correct in about 7 practice opportunities).
+    "practice_logit_per_opp": _kdd("pooled_logit_rise", 0.405) / 7,
     # Each support that fits the student (scaffolding, worked example, immediate feedback,
     # group work, word bank for English learners). Lortie-Forgues & Inglis (2019),
     # Educational Researcher 48(3):158-166: average effect in 141 large school RCTs = 0.06 SD.
@@ -227,16 +271,37 @@ RANGES = {
     "graded_boost_sd":      (0.08, 0.60),   # low end: Braun, Kirsch & Yamamoto (2011), Teachers College
                                             # Record 113(11) — NAEP money incentives, 0.08-0.25 SD
     "untaught_logit":       (_kdd("pooled_logit_rise", 0.405), _kdd("pooled_logit_rise_test", 0.655)),
+    "practice_logit_per_opp": (_kdd("pooled_logit_rise", 0.405) / 7, _kdd("pooled_logit_rise_test", 0.655) / 7),
     "support_each_sd":      (0.00, 0.12),   # Lortie-Forgues & Inglis: average 0.06, many near zero
     "independent_shift_sd": (0.0, SAT_INDEPENDENT_GAP_SD["math"]),
     "independent_reading_shift_sd": (0.0, SAT_INDEPENDENT_GAP_SD["reading"]),
 }
 UNCERTAINTY_DRAWS = 200
+
+# "How long have students worked with it?" -> class days -> practice opportunities.
+# All of these are the team's values in assumptions.json (no published conversion exists).
+PRACTICE_CAP = assume("practice_cap")
+PRACTICE_PER_DAY = assume("practice_per_class_day")
+PRACTICE_DAYS = {
+    "Introduced in the last few days": assume("class_days_few_days"),
+    "About 1 week": assume("class_days_one_week"),
+    "2–3 weeks": assume("class_days_two_three_weeks"),
+    "About a month": assume("class_days_month"),
+    "More than a month": assume("class_days_more_than_month"),
+    "Taught in an earlier year": assume("class_days_earlier_year"),
+}
+
+
+def practice_opps(durations: list[str]) -> float:
+    """Average practice opportunities across the 'Already taught' topics (each capped). 0 if none."""
+    opps = [min(PRACTICE_CAP, PRACTICE_DAYS[d] * PRACTICE_PER_DAY) for d in durations if d in PRACTICE_DAYS]
+    return round(sum(opps) / len(opps), 2) if opps else 0.0
 # The single "best guess" for each ranged value is the MIDDLE of its range, so the
 # best guess always sits inside the likely range:
 #   graded test (0.08 + 0.60) / 2 = 0.34 SD; not-yet-practiced (0.405 + 0.655) / 2 = 0.53 log-odds.
+# Where in the range is set by the team (assumptions.json: best_guess_position; 0.5 = middle).
 for _k, (_lo, _hi) in RANGES.items():
-    MODEL_WEIGHTS[_k] = (_lo + _hi) / 2
+    MODEL_WEIGHTS[_k] = _lo + assume("best_guess_position") * (_hi - _lo)
 
 # Where each number comes from (shown in the app and in the team document).
 WEIGHT_SOURCES = {
@@ -244,6 +309,10 @@ WEIGHT_SOURCES = {
                                   "low end Braun, Kirsch & Yamamoto (2011), Teachers College Record 113(11)."),
     "untaught_logit": ("FITTED", "Fitted by MIRROR from KDD Cup 2010 Algebra data (tools/fit_kdd.py): "
                                  "0.405 log-odds in 2005-07, 0.655 in 2008-09."),
+    "practice_logit_per_opp": ("FITTED", "Fitted by MIRROR from KDD Cup 2010 Algebra data (tools/fit_kdd.py): "
+                                         "0.058-0.094 log-odds per practice opportunity (the data stop at try 11). "
+                                         "Same pattern: Koedinger et al. (2023), PNAS 120(13). Days are converted "
+                                         "to opportunities by the team's values in assumptions.json."),
     "support_each_sd": ("SOURCE", "Lortie-Forgues & Inglis (2019), Educational Researcher 48(3):158-166."),
     "support_cap_sd": ("SOURCE", "Kraft (2020), Educational Researcher 49(4):241-253."),
     "independent_shift_sd": ("SOURCE", "SAT 2017 by school type, math: public 517 vs. independent 590 (College "

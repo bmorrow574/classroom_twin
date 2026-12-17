@@ -28,5 +28,26 @@
     "5": "Extended discourse: analyze literature or authentic media, argue a point, handle unfamiliar topics."
   },
   "vocab_examples": "target-language vocabulary not yet taught; grammar terms such as subjunctive, preterite, declension",
-  "notes": "score_from is an ASSUMPTION: synthetic students have no world-language score. The rubric is ours, written to follow the usual progression from words to sentences to paragraphs to extended discourse; it is not an official proficiency scale. Reading load is not computed for target-language text."
+  "notes": "score_from is an ASSUMPTION: synthetic students have no world-language score. The rubric is ours, written to follow the usual progression from words to sentences to paragraphs to extended discourse; it is not an official proficiency scale. Reading load is not computed for target-language text.",
+  "item_word": "question",
+  "example_word": "model answer",
+  "example_layout": "model_answer",
+  "algebra_checks": false,
+  "check_message": "answering every question three times and comparing with the key",
+  "scaffold_label": "Add scaffolding (a word bank, sentence frames or a conjugation chart; break activities into smaller parts)",
+  "rewrite_guide": [
+    "Language: keep student-facing text in the same language as the original (directions may stay in English if they were in English). Keep the target vocabulary and grammar.",
+    "Scaffolding: add a word bank with translations, sentence frames, a conjugation chart, or break an activity into smaller parts.",
+    "Model answer: write ONE model answer to a SIMILAR question (never one of this assignment's own questions), with 2-3 notes on what makes it correct (the verb form, agreement, word order). Put the similar question in worked_example.problem, the notes in worked_example.steps and the model answer in worked_example.answer.",
+    "Immediate feedback: add a short \"Check yourself\" line (Did the verb match the subject? Did I use accents?). Never print answers on the student page.",
+    "Answer key at the end: the answer key you return is printed on a separate teacher page.",
+    "Easier/harder: shorter sentences, cognates, more of the answer given (a word bank, the infinitive), or fewer items; harder = free response, less support. Keep the same vocabulary and grammar targets.",
+    "Accents and spelling in the target language: always correct and consistent.",
+    "Hints must NEVER contain the answer. A hint names the rule or points to the word bank."
+  ],
+  "answer_guide": [
+    "multiple choice: ONLY the letter",
+    "a fill-in or translation with one right answer: that exact answer in the target language, with accents",
+    "open-ended (write, describe): start with \"Key points:\" and list what a strong answer includes"
+  ]
 }

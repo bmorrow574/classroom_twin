@@ -2,7 +2,7 @@
 students.py — Synthetic (made-up) students for MIRROR.
 
 No real student data is used anywhere. Every student is invented and carries
-synthetic=True and a fictitious name built from U.S. Census name lists.
+synthetic=True and a fictitious name built from Social Security Administration baby names (by birth year) and Census 2010 surnames.
 
 Version 4 (cite, fit, or remove):
   * Each student has a hidden math level and reading level in SD units from the
@@ -24,13 +24,41 @@ import json
 import math
 import random
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 
 import calibration as cal
 
-NAMES = json.loads((Path(__file__).with_name("data") / "census1990_names.json").read_text())
+# Names: Social Security Administration baby names by BIRTH YEAR (so students get names given to children their
+# age), and Census 2010 surnames. Built by tools/build_names.py; source details are inside the file.
+NAMES = json.loads((Path(__file__).with_name("data") / "names_by_birth_year.json").read_text())
+_NAME_YEARS = sorted(int(y) for y in NAMES["first_by_birth_year"])
+_POOLS: dict = {}
+
+
+def birth_years(grade: int, today: date | None = None) -> tuple[int, int]:
+    """The two birth years of most students in this grade this school year (a school year starts in August).
+    Example: Grade 9 in the 2026-27 school year is 14 at the start of the year, so born in 2011 or 2012."""
+    today = today or date.today()
+    start = today.year if today.month >= 8 else today.year - 1
+    born = start - cal.AGE_FOR_GRADE[grade]
+    clip = lambda y: min(max(y, _NAME_YEARS[0]), _NAME_YEARS[-1])
+    return clip(born - 1), clip(born)
+
+
+def first_names(grade: int, gender: str) -> list:
+    """[[name, babies], ...] for this grade's two birth years together, girls' or boys' names."""
+    key = (birth_years(grade), gender)
+    if key not in _POOLS:
+        sex = "F" if gender == "female" else "M"
+        counts: dict[str, int] = {}
+        for y in key[0]:
+            for n, c in NAMES["first_by_birth_year"][str(y)][sex]:
+                counts[n] = counts.get(n, 0) + c
+        _POOLS[key] = sorted(([n, c] for n, c in counts.items()), key=lambda x: -x[1])
+    return _POOLS[key]
 
 
 # ---------------------------------------------------------------------------
@@ -238,13 +266,13 @@ def generate_class(n_students: int = 24, seed: int | None = 42, school_type: str
         th_w = round(sw + math.sqrt(vw) * z_w, 3)
 
         gender = rng.choices(GENDER_CATEGORIES, weights=(0.486, 0.514))[0]   # NCES: ~51.4% male enrollment
+        grade = grades[i % len(grades)]
         while True:
-            first = _weighted(name_rng, NAMES["female_first" if gender == "female" else "male_first"])
+            first = _weighted(name_rng, first_names(grade, gender))
             last = _weighted(name_rng, NAMES["last"])
             if (first, last) not in used:
                 used.add((first, last))
                 break
-        grade = grades[i % len(grades)]
         students.append(Student(
             student_id=f"{cal.ID_PREFIX}-{i + 1:04d}", name=f"{first} {last}", grade=grade,
             age=cal.AGE_FOR_GRADE[grade], school_type=school_type,

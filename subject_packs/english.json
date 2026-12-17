@@ -15,5 +15,27 @@
   },
   "vocab_examples": "metaphor, theme, rhetoric, connotation, protagonist, thesis",
   "notes": "score_from is an ASSUMPTION.",
-  "math_notation": false
+  "math_notation": false,
+  "item_word": "question",
+  "example_word": "model answer",
+  "example_layout": "model_answer",
+  "algebra_checks": false,
+  "check_message": "answering every question three times and comparing with the key",
+  "scaffold_label": "Add scaffolding (guiding questions or sentence starters; break questions into smaller parts)",
+  "rewrite_guide": [
+    "Scaffolding: add guiding questions, sentence starters, a paragraph outline, or break a question into labeled parts (a), (b).",
+    "Model answer: write ONE model answer to a SIMILAR question about a different passage or a different part of the text (never one of this assignment's own questions), with 2-4 notes on what makes it strong (a clear claim, a quotation used as evidence, analysis of how the words create meaning). Put the similar question in worked_example.problem, the notes in worked_example.steps and the model answer in worked_example.answer.",
+    "Immediate feedback: add a short \"Check yourself\" checklist (Did I quote the text? Did I explain the quote?). Never print answers on the student page.",
+    "Answer key at the end: the answer key you return is printed on a separate teacher page.",
+    "Easier/harder: change the length of the passage students work with, how much guidance they get, or how deep the analysis must go (find → explain → analyze → evaluate). Keep the text and the skill.",
+    "Literary and source text: never change a word of a poem, story, essay or quotation; you may add a short gloss after a hard word.",
+    "Simplify wording / define terms: shorter sentences in directions and questions; add a word bank of literary terms.",
+    "Grammar and vocabulary exercises: keep the target rule or words; change only the sentences used to practice them.",
+    "Hints must NEVER contain the answer. A hint points students to where in the text to look or what to notice."
+  ],
+  "answer_guide": [
+    "multiple choice: ONLY the letter",
+    "a short answer with one right answer (a term, a word, a correction): that answer",
+    "open-ended (explain, analyze, write): start with \"Key points:\" and list what a strong answer includes"
+  ]
 }

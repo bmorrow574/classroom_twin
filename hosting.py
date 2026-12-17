@@ -190,7 +190,8 @@ def cleanup_demo() -> None:
                 continue
             if who.startswith(DEMO_PREFIX) and old(js):
                 stem = js.name[:-len(".json")]
-                for f in [js] + [approved / f"{stem}{ext}" for ext in (".source.txt", ".key.txt", ".notes.txt")]:
+                for f in [js] + [approved / f"{stem}{ext}" for ext in (".source.txt", ".key.txt", ".notes.txt",
+                                                                                ".compare.txt", ".topics.txt")]:
                     f.unlink(missing_ok=True)
     for folder, pattern in ((Path("teacher_profiles"), f"{DEMO_SLUG}*"), (Path("seating_charts"), f"{DEMO_SLUG}*"),
                             (Path("uploads") / "demo", "*")):

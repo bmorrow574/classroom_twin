@@ -38,9 +38,10 @@ import recommender
 from assignments import Assignment, _jittered, predict_class, predict_student
 from students import Student
 
-MAX_VERSIONS = 4
-MIN_GROUP = 4              # smallest group that gets its own version
-WORTH_A_VERSION = 0.10     # an extra version must add at least 10% more improvement...
+# The team's values in assumptions.json:
+MAX_VERSIONS = int(cal.assume("max_versions"))
+MIN_GROUP = int(cal.assume("min_group"))            # smallest group that gets its own version
+WORTH_A_VERSION = cal.assume("worth_a_version")      # an extra version must add at least this much more improvement...
 MIN_EXTRA = {"average": 1.0, "lowest5": 1.0, "reach": 1}   # ...and at least this much (points / students) [SETTING]
 # Neutral names, so no version sounds "easier" than another.
 VERSION_COLORS = [("Blue", "#2F6DB5"), ("Green", "#2E8A57"), ("Orange", "#D4782A"), ("Purple", "#7A4FA3")]

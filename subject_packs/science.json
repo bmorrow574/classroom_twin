@@ -14,5 +14,28 @@
   },
   "vocab_examples": "hypothesis, variable, photosynthesis, velocity, molecule, equilibrium",
   "notes": "",
-  "math_notation": true
+  "math_notation": true,
+  "item_word": "question",
+  "example_word": "worked example",
+  "example_layout": "steps",
+  "algebra_checks": true,
+  "check_message": "answering every question three times, comparing with the key and checking calculations where there are any",
+  "scaffold_label": "Add scaffolding (hints or claim-evidence-reasoning starters; break questions into smaller parts)",
+  "rewrite_guide": [
+    "Scaffolding: add a short hint, a claim-evidence-reasoning sentence starter, or break a question into labeled parts (a), (b).",
+    "Worked example: add one fully worked SIMILAR question before the first question it applies to (a calculation with units shown at each step, or an explanation that states a claim, cites the evidence and gives the reasoning). Never solve one of the assignment's own questions.",
+    "Immediate feedback: add a short \"Check yourself\" line (e.g. Are your units right? Does your answer match the data?). Do not print answers on the student page.",
+    "Answer key at the end: the answer key you return is printed on a separate teacher page.",
+    "Easier/harder: change the number of variables or steps, the amount of data to read, or how deep the reasoning must go. Keep the science concepts, and keep every fact, value and unit correct.",
+    "Data: never change numbers in a data table, graph or lab description unless a change requires it; always keep units.",
+    "Simplify wording / define terms: shorter sentences; add a word bank of scientific terms.",
+    "Lower the math load: give the formula and units so the math is not the obstacle.",
+    "Safety notes in a lab: keep them word for word.",
+    "Hints must NEVER contain the answer, or a result that gives it away. A hint names the next step; it doesn't do it."
+  ],
+  "answer_guide": [
+    "multiple choice: ONLY the letter",
+    "a calculation: the value WITH its units",
+    "an explanation: start with \"Key points:\" and list what a strong answer includes"
+  ]
 }

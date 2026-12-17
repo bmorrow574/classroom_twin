@@ -118,7 +118,8 @@ LIST_SETTINGS = {"skills", "targets_misconceptions"}
 ABSENT_VALUE = {"scaffolded": False, "worked_examples": False, "feedback": "none",
                 "group_work": False, "targets_misconceptions": [], "vocab_load": 1, "math_demand": 1}
 # Used only when the AI gave no verified answer; always flagged so the teacher sees it.
-FALLBACK = {"difficulty": 3, "steps": 2, "item_type": "open", "skills": []}
+FALLBACK = {"difficulty": int(cal.assume("fallback_difficulty")), "steps": int(cal.assume("fallback_steps")),
+            "item_type": "open", "skills": []}       # difficulty and steps: the team's values in assumptions.json
 NOT_ON_PAGE = "NOT_ON_PAGE"
 LABELS = {
     "subject": "Subject", "skills": "Skills practiced", "difficulty": "Difficulty",
@@ -351,17 +352,18 @@ def _syllables(word: str) -> int:
 def reading_stats(text: str, grade: int = 9) -> dict:
     """Reading load 1-5 from the Flesch-Kincaid grade of the text, RELATIVE to the class grade.
     For Grade 9: up to grade 3 text = 1, 5 = 2, 7 = 3, 9 = 4, above 9 = 5. Each grade higher or lower
-    moves every cut-off by one grade. [ASSUMPTION: the cut-offs are ours.]"""
+    moves every cut-off by one grade. The cut-offs and word counts are the team's values in assumptions.json."""
     words = re.findall(r"[A-Za-z][A-Za-z']*", text)
     sentences = max(1, len(re.findall(r"[.!?]+(\s|$)", text)) or 1)
     n = max(1, len(words))
     fk = 0.39 * (n / sentences) + 11.8 * (sum(_syllables(w) for w in words) / n) - 15.59
     fk = round(max(0.0, fk), 1)
     sh = grade - 9
-    load = 1 if fk <= 3 + sh else 2 if fk <= 5 + sh else 3 if fk <= 7 + sh else 4 if fk <= 9 + sh else 5
-    if len(words) > 600:
+    c1, c2, c3, c4 = (cal.assume(f"reading_cut_{i}") + sh for i in (1, 2, 3, 4))
+    load = 1 if fk <= c1 else 2 if fk <= c2 else 3 if fk <= c3 else 4 if fk <= c4 else 5
+    if len(words) > cal.assume("reading_long_words"):
         load = min(5, load + 1)
-    if len(words) < 60:
+    if len(words) < cal.assume("reading_short_words"):
         load = max(1, load - 1)
     return {"word_count": len(words), "grade_level": fk, "reading_load": load}
 
@@ -734,7 +736,7 @@ def apply_fix(old_name: str, new_name: str, file_name: str, result: dict, ai_fin
     if new_slug != old_slug:
         if (APPROVED_DIR / f"{new_slug}.json").exists():
             raise ValueError(f"An assignment named “{new_name}” already exists.")
-        for ext in (".source.txt", ".key.txt", ".notes.txt"):
+        for ext in (".source.txt", ".key.txt", ".notes.txt", ".compare.txt", ".topics.txt"):
             src = APPROVED_DIR / f"{old_slug}{ext}"
             if src.exists():
                 src.rename(APPROVED_DIR / f"{new_slug}{ext}")
@@ -834,3 +836,281 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+
+
+# ---------------------------------------------------------------------------
+# Comparing the assignment, the answer key and the teacher's notes  (new Dec 17)
+# Every claim the SI makes needs a quote from each document it names, and the program checks
+# each quote against that document. Claims with a missing or wrong quote are dropped.
+# "Not there" claims are checked by the program where it can (a term missing from the notes)
+# and otherwise must be made by BOTH reads. Results are flags for the teacher only: no
+# published study gives a size for how much they change success, so predictions don't change.
+# ---------------------------------------------------------------------------
+
+def compare_prompt(text: str, answer_key: str | None, lesson_notes: str | None, subject: str,
+                   grade: int, skills: list[str]) -> str:
+    pk = subjects.pack(subject)
+    vocab = "\n".join(f"  {k}: {v}" for k, v in VOCAB_RUBRIC.items())
+    parts = [f"""You are comparing a teacher's documents for one lesson. Subject: {pk['label']}. Class: Grade {grade}.
+Use ONLY the documents below. Every quote must be copied character-for-character (3-25 words) from the document named.
+Never put a quote from one document where another document is asked for. If something is not there, say so; do not guess.
+Reply with JSON only, in exactly the shape at the end."""]
+    shape = {}
+    if lesson_notes:
+        parts.append(f"""TASK A — TERMS. List every technical term or phrase a student must understand to do the ASSIGNMENT
+({pk['vocab_examples']} are examples of the kind of term meant; at most 15). For each, find how the NOTES refer to the same
+idea: the same word, a different word for the same idea (for example "slope" vs "rate of change"), or not at all.
+  "assignment_term", "assignment_quote" (from ASSIGNMENT, containing the term),
+  "notes_term" (the word the NOTES use for it, or "" if the notes never mention the idea),
+  "notes_quote" (from NOTES, containing notes_term, or "").""")
+        parts.append(f"""TASK B — HOW HARD THE NOTES ARE TO UNDERSTAND. Rate the technical vocabulary of the NOTES 1-5 for a
+Grade {grade} student, and quote the hardest technical phrase from the NOTES:\n{vocab}""")
+        shape["terms"] = ('[{"assignment_term": "...", "assignment_quote": "...", "notes_term": "...", '
+                          '"notes_quote": "..."}]')
+        shape["notes_vocab"] = '{"value": 3, "notes_quote": "..."}'
+        if skills:
+            names = "\n".join(f"  {k}: {cal.SKILLS[k][0]}" for k in skills if k in cal.SKILLS)
+            parts.append(f"""TASK C — DO THE NOTES TEACH WHAT THE ASSIGNMENT USES? For each skill below, quote where the
+NOTES teach or show it, or give "" if they don't:\n{names}""")
+            shape["skills_in_notes"] = '[{"skill": "...", "notes_quote": "..."}]'
+    if answer_key:
+        parts.append("""TASK D — DOES THE KEY MATCH THE ASSIGNMENT? List every question or problem in the ASSIGNMENT in order.
+For each: "label" (its number or letter as printed, or its position), "assignment_quote" (from ASSIGNMENT),
+"key_quote" (the answer for it, from KEY, or "" if the key has no answer for it).
+Then list answers in the KEY that match no question in the assignment ("key_extra", each with "key_quote").""")
+        shape["problems"] = '[{"label": "1", "assignment_quote": "...", "key_quote": "..."}]'
+        shape["key_extra"] = '[{"key_quote": "..."}]'
+    body = ",\n ".join(f'"{k}": {v}' for k, v in shape.items())
+    parts.append("Reply with JSON only, in exactly this shape:\n{" + body + "}")
+    parts.append(f"ASSIGNMENT\n<<<\n{text}\n>>>")
+    if lesson_notes:
+        parts.append(f"NOTES (the teacher's notes for this lesson)\n<<<\n{lesson_notes}\n>>>")
+    if answer_key:
+        parts.append(f"KEY (the teacher's answer key; students don't see it)\n<<<\n{answer_key}\n>>>")
+    return "\n\n".join(parts)
+
+
+def _has_term(term: str, text: str) -> bool:
+    t = _norm(term or "")
+    return len(t) >= 2 and re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", _norm(text)) is not None
+
+
+def _check_compare(raw: dict, text: str, key: str | None, notes: str | None) -> dict:
+    """Keep only claims whose quotes are found in the right document."""
+    out = {"terms": [], "notes_vocab": None, "skills_in_notes": {}, "problems": [], "key_extra": [], "dropped": 0}
+    for t in raw.get("terms") or []:
+        if not isinstance(t, dict):
+            continue
+        at, aq = str(t.get("assignment_term", "")).strip(), str(t.get("assignment_quote", ""))
+        nt, nq = str(t.get("notes_term", "")).strip(), str(t.get("notes_quote", ""))
+        if not at or not quote_found(aq, text) or not _has_term(at, aq) or not notes:
+            out["dropped"] += 1
+            continue
+        if _has_term(at, notes):                        # program check: the notes use the very same term
+            out["terms"].append(dict(term=at, kind="same", assignment_quote=aq, notes_term=at, notes_quote=""))
+        elif nt and quote_found(nq, notes) and _has_term(nt, nq):
+            out["terms"].append(dict(term=at, kind="different", assignment_quote=aq, notes_term=nt, notes_quote=nq))
+        elif not nt:
+            out["terms"].append(dict(term=at, kind="missing", assignment_quote=aq, notes_term="", notes_quote=""))
+        else:
+            out["dropped"] += 1
+    nv = raw.get("notes_vocab")
+    if notes and isinstance(nv, dict):
+        try:
+            v = int(nv.get("value"))
+        except (TypeError, ValueError):
+            v = None
+        if v in VOCAB_RUBRIC and quote_found(str(nv.get("notes_quote", "")), notes):
+            out["notes_vocab"] = dict(value=v, quote=str(nv["notes_quote"]))
+        else:
+            out["dropped"] += 1
+    for s in raw.get("skills_in_notes") or []:
+        if not isinstance(s, dict) or s.get("skill") not in cal.SKILLS or not notes:
+            continue
+        q = str(s.get("notes_quote", ""))
+        if q and quote_found(q, notes):
+            out["skills_in_notes"][s["skill"]] = q
+        elif not q:
+            out["skills_in_notes"].setdefault(s["skill"], "")
+        else:
+            out["dropped"] += 1
+    for p in raw.get("problems") or []:
+        if not isinstance(p, dict) or not key:
+            continue
+        aq, kq = str(p.get("assignment_quote", "")), str(p.get("key_quote", ""))
+        if not quote_found(aq, text):
+            out["dropped"] += 1
+            continue
+        if kq and not quote_found(kq, key):
+            out["dropped"] += 1
+            continue
+        out["problems"].append(dict(label=str(p.get("label", "")).strip(), assignment_quote=aq, key_quote=kq))
+    for k in raw.get("key_extra") or []:
+        kq = str(k.get("key_quote", "")) if isinstance(k, dict) else ""
+        if key and quote_found(kq, key):
+            out["key_extra"].append(kq)
+        else:
+            out["dropped"] += 1
+    return out
+
+
+def _agree(a: dict, b: dict) -> dict:
+    """Combine two checked reads. A positive claim (backed by verified quotes) is kept from either read.
+    A 'not there' claim the program can't check itself is kept only if BOTH reads make it."""
+    out = {"terms": [], "notes_vocab": None, "skills_in_notes": {}, "problems": [], "key_extra": [],
+           "dropped": a["dropped"] + b["dropped"]}
+    seen = {}
+    for t in a["terms"] + b["terms"]:
+        k = _norm(t["term"])
+        if k not in seen or seen[k]["kind"] == "missing":   # a verified match beats "missing"
+            seen[k] = t
+    out["terms"] = list(seen.values())                      # "missing" was confirmed by the program (term not in notes)
+    va, vb = a["notes_vocab"], b["notes_vocab"]
+    if va and vb:
+        out["notes_vocab"] = dict(value=int((va["value"] + vb["value"]) / 2 + 0.5), quote=va["quote"],
+                                  agree=va["value"] == vb["value"], values=(va["value"], vb["value"]))
+    else:
+        out["notes_vocab"] = va or vb
+    for sk in set(a["skills_in_notes"]) | set(b["skills_in_notes"]):
+        qa, qb = a["skills_in_notes"].get(sk), b["skills_in_notes"].get(sk)
+        if qa or qb:
+            out["skills_in_notes"][sk] = qa or qb
+        elif qa == "" and qb == "":
+            out["skills_in_notes"][sk] = ""                 # both reads: not in the notes
+    probs = {}
+    for p in a["problems"] + b["problems"]:
+        k = _norm(p["assignment_quote"])
+        probs.setdefault(k, []).append(p)
+    for k, ps in probs.items():
+        with_ans = [p for p in ps if p["key_quote"]]
+        if with_ans:
+            out["problems"].append(with_ans[0])
+        elif len(ps) >= 2:                                  # both reads: no answer in the key
+            out["problems"].append(ps[0])
+    answered = {_norm(p["label"]) for p in out["problems"] if p["key_quote"] and p["label"]}
+    out["problems"] = [p for p in out["problems"] if p["key_quote"] or not p["label"] or _norm(p["label"]) not in answered]
+    extra = {_norm(q): q for q in a["key_extra"]}
+    out["key_extra"] = [q for q in b["key_extra"] if _norm(q) in extra]
+    return out
+
+
+def compare_documents(text: str, ask_ai, subject: str = "math", grade: int = 9, answer_key: str | None = None,
+                      lesson_notes: str | None = None, skills: list[str] | None = None) -> dict | None:
+    """Two SI reads comparing the three documents, each checked against the documents. None if nothing to compare."""
+    if not answer_key and not lesson_notes:
+        return None
+    prompt = compare_prompt(text, answer_key, lesson_notes, subject, grade, skills or [])
+    reads = [_check_compare(parse_json(ask_ai([{"type": "text", "text": prompt}])), text, answer_key, lesson_notes)
+             for _ in range(2)]
+    out = _agree(*reads)
+    if lesson_notes:
+        out["notes_reading"] = reading_stats(lesson_notes, grade)
+        out["assignment_reading"] = reading_stats(text, grade)
+    out["has_key"], out["has_notes"] = bool(answer_key), bool(lesson_notes)
+    return out
+
+
+def compare_flags(cmp: dict | None, assignment_vocab: int | None = None) -> list[str]:
+    """Plain-language flags for the teacher."""
+    if not cmp:
+        return []
+    f = []
+    if cmp.get("has_notes"):
+        nr, ar = cmp.get("notes_reading") or {}, cmp.get("assignment_reading") or {}
+        if nr.get("grade_level") is not None and ar.get("grade_level") is not None and \
+                nr["grade_level"] - ar["grade_level"] >= 2:
+            f.append(f"Your notes read at about grade {nr['grade_level']:g}; the assignment at about grade "
+                     f"{ar['grade_level']:g}. Students may need time to get used to the notes' language.")
+        nv = cmp.get("notes_vocab")
+        if nv and assignment_vocab and nv["value"] > assignment_vocab:
+            f.append(f"Technical vocabulary: your notes {nv['value']}/5 (hardest: “{nv['quote']}”), the assignment "
+                     f"{assignment_vocab}/5.")
+        for t in cmp["terms"]:
+            if t["kind"] == "different":
+                f.append(f"The assignment says “{t['term']}”; your notes say “{t['notes_term']}” for the same idea. "
+                         f"Students may not connect the two.")
+            elif t["kind"] == "missing":
+                f.append(f"The assignment uses “{t['term']}”, which doesn't appear in your notes.")
+        for sk, q in cmp["skills_in_notes"].items():
+            if q == "":
+                f.append(f"Skill not found in your notes: {cal.SKILLS[sk][0]}.")
+    if cmp.get("has_key"):
+        missing = [p for p in cmp["problems"] if not p["key_quote"]]
+        for p in missing:
+            f.append(f"No answer in your key for {('problem ' + p['label']) if p['label'] else 'a problem'}: "
+                     f"“{p['assignment_quote']}”.")
+        for q in cmp["key_extra"]:
+            f.append(f"Your key has an answer that matches no problem in the assignment: “{q}”.")
+    return f
+
+
+def save_compare(a_name: str, cmp: dict) -> None:
+    """Saved as .compare.txt (JSON inside): every .json in assignments_approved is loaded as an assignment."""
+    APPROVED_DIR.mkdir(exist_ok=True)
+    (APPROVED_DIR / f"{_slug(a_name)}.compare.txt").write_text(json.dumps(cmp, indent=2))
+
+
+def compare_result(a_name: str) -> dict | None:
+    p = APPROVED_DIR / f"{_slug(a_name)}.compare.txt"
+    try:
+        return json.loads(p.read_text()) if p.exists() else None
+    except json.JSONDecodeError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Topics in an assignment  (new Dec 17)
+# The SI lists the topics a student must know to do the assignment, each with a quote from the
+# assignment that the program checks. The teacher confirms them; only confirmed topics are saved
+# under the teacher's name and offered in the "Already taught" list next time.
+# ---------------------------------------------------------------------------
+
+def topics_prompt(text: str, subject: str = "math", grade: int = 9) -> str:
+    pk = subjects.pack(subject)
+    return f"""You are listing the topics in a blank student assignment for a teacher. Subject: {pk['label']}. Class: Grade {grade}.
+Use ONLY the assignment text below.
+
+List the topics a student must know to do this assignment (at most {int(cal.assume("max_topics"))}). Name each the way a teacher would write it in a
+unit plan, in 2-8 words (for example "finding slope from two points", "causes of the French Revolution").
+Include topics the assignment builds on if a task clearly needs them. For each topic give "quote": an EXACT quote copied
+character-for-character from the assignment (3-25 words) of a task that needs it. No quote, no topic. Do not guess.
+
+Reply with JSON only, in exactly this shape:
+{{"topics": [{{"topic": "...", "quote": "..."}}]}}
+
+ASSIGNMENT
+<<<
+{text}
+>>>"""
+
+
+def extract_topics(text: str, ask_ai, subject: str = "math", grade: int = 9) -> dict:
+    """One SI read. Keeps only topics whose quote is found in the assignment."""
+    raw = parse_json(ask_ai([{"type": "text", "text": topics_prompt(text, subject, grade)}]))
+    kept, seen, dropped = [], set(), 0
+    for t in raw.get("topics") or []:
+        if not isinstance(t, dict):
+            continue
+        name = re.sub(r"\s+", " ", str(t.get("topic", ""))).strip().strip(".")
+        q = str(t.get("quote", ""))
+        if not name or len(name) > 80 or not quote_found(q, text):
+            dropped += 1
+            continue
+        if _norm(name) in seen:
+            continue
+        seen.add(_norm(name))
+        kept.append(dict(topic=name, quote=q))
+    return dict(suggested=kept[:int(cal.assume("max_topics"))], dropped=dropped, confirmed=[], confirmed_on="")
+
+
+def save_topics(a_name: str, topics: dict) -> None:
+    APPROVED_DIR.mkdir(exist_ok=True)
+    (APPROVED_DIR / f"{_slug(a_name)}.topics.txt").write_text(json.dumps(topics, indent=2))
+
+
+def topics_result(a_name: str) -> dict | None:
+    p = APPROVED_DIR / f"{_slug(a_name)}.topics.txt"
+    try:
+        return json.loads(p.read_text()) if p.exists() else None
+    except json.JSONDecodeError:
+        return None

@@ -44,16 +44,17 @@ from assignments import Assignment, _jittered, predict_student
 from students import Student
 
 # ---------------- Settings you can change ----------------
-MAX_CHANGES = 3            # the best plan uses at most this many changes
-HOLDS_UP = 0.80            # share of re-tests a suggestion must win to "hold up"
-WORTH_ADDING = 0.10        # an extra change must add at least 10% more improvement
+# The team's values in assumptions.json:
+MAX_CHANGES = int(cal.assume("max_changes"))       # the best plan uses at most this many changes
+HOLDS_UP = cal.assume("suggestion_holds_up")         # share of re-tests a suggestion must win to "hold up"
+WORTH_ADDING = cal.assume("worth_adding_change")     # an extra change must add at least this much more improvement
 ROBUST_DRAWS = cal.UNCERTAINTY_DRAWS   # 200 re-tests, same as the likely range
 ROBUST_SEED = 7                        # same seed as predict_class → repeatable
 
 # The three ways to define "maximum learning gain for the class".
 GOALS = {
     "average": "Whole class as close to 80% correct as possible (average)",
-    "reach": "Most students in the 70-90% zone",
+    "reach": f"Most students in the {round(100 * cal.assume('green_from'))}-{round(100 * cal.assume('blue_from'))}% zone",
     "lowest5": "The 5 students farthest from 80% move closest",
 }
 GOAL_UNITS = {"average": "points from 80%", "reach": "students in the zone", "lowest5": "points from 80%"}

@@ -1,0 +1,421 @@
+{
+  "_read_me": [
+    "MIRROR's assumptions sheet (math). Every value here is a CHOICE, not a published number:",
+    "no study or data set gives it. Your team decides each one. To change a value: edit only the",
+    "number after \"value\", then fill in \"set_by\", \"date_set\" and \"reason\". Restart the app.",
+    "The program reads these values; nothing else in the code may set them. If this file is",
+    "missing or a value is out of its allowed range, MIRROR stops with a message instead of guessing.",
+    "Every assumption is also shown to teachers under 2 · Predictions → How is this calculated?"
+  ],
+  "assumptions": [
+    {
+      "id": "practice_per_class_day",
+      "question": "How many practice opportunities is one class day of work on a topic worth?",
+      "value": 1,
+      "allowed": [
+        0,
+        5
+      ],
+      "affects": "'Already taught' boost. The boost per opportunity comes from KDD Cup 2010 data; this converts days into opportunities.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "No published conversion from class days to practice opportunities. 1 is a cautious choice; a day with many practice problems could be worth more."
+    },
+    {
+      "id": "class_days_few_days",
+      "question": "'Introduced in the last few days' = how many class days?",
+      "value": 2,
+      "allowed": [
+        0,
+        5
+      ],
+      "affects": "'Already taught' boost.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Reading of the wording."
+    },
+    {
+      "id": "class_days_one_week",
+      "question": "'About 1 week' = how many class days?",
+      "value": 5,
+      "allowed": [
+        0,
+        7
+      ],
+      "affects": "'Already taught' boost.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Assumes the class meets daily. Change it if your class meets fewer days a week (block schedule)."
+    },
+    {
+      "id": "class_days_two_three_weeks",
+      "question": "'2-3 weeks' = how many class days?",
+      "value": 12,
+      "allowed": [
+        0,
+        21
+      ],
+      "affects": "'Already taught' boost.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Middle of 10-15 days, meeting daily."
+    },
+    {
+      "id": "class_days_month",
+      "question": "'About a month' = how many class days?",
+      "value": 20,
+      "allowed": [
+        0,
+        31
+      ],
+      "affects": "'Already taught' boost (above the cap, no further effect).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "About 4 school weeks, meeting daily."
+    },
+    {
+      "id": "class_days_more_than_month",
+      "question": "'More than a month' = how many class days?",
+      "value": 30,
+      "allowed": [
+        0,
+        200
+      ],
+      "affects": "'Already taught' boost (above the cap, no further effect).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "About 6 school weeks, meeting daily."
+    },
+    {
+      "id": "class_days_earlier_year",
+      "question": "'Taught in an earlier year' = how many class days of practice still count, after forgetting?",
+      "value": 5,
+      "allowed": [
+        0,
+        200
+      ],
+      "affects": "'Already taught' boost.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Forgetting over a summer is well documented, but no source gives its size in practice opportunities."
+    },
+    {
+      "id": "practice_cap",
+      "question": "Most practice opportunities that count toward the boost?",
+      "value": 10,
+      "allowed": [
+        0,
+        10
+      ],
+      "affects": "'Already taught' boost.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "The KDD Cup 2010 data used for the boost stop at try 11, so the program does not go past 10. It cannot be raised without new data."
+    },
+    {
+      "id": "best_guess_position",
+      "question": "Where in each published range does the single best-guess number sit? (0 = low end, 0.5 = middle, 1 = high end)",
+      "value": 0.5,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Every value with a published range: graded test boost, not-yet-taught drop, practice boost, each support, independent-school shift. The likely range shown to teachers is not affected.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "The middle keeps the best guess inside the likely range and favors neither end."
+    },
+    {
+      "id": "support_only_below",
+      "question": "Scaffolding and worked examples help only students predicted below what share correct?",
+      "value": 0.5,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Support boost for scaffolding and worked examples.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Kalyuga et al. (2003) show these supports help novices and can hurt experts (expertise reversal), but give no cutoff. 50% is our line between them."
+    },
+    {
+      "id": "independent_ell_rate",
+      "question": "Share of English learners in an independent-school class?",
+      "value": 0.106,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Who is in an independent-school class (lowers predictions for those students).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "No national independent-school figure was found, so the public-school rate (NCES 2024: 10.6%) is used. Your school's own rate is better."
+    },
+    {
+      "id": "independent_iep_rate",
+      "question": "Share of students with an IEP in an independent-school class?",
+      "value": 0.15,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Who is in an independent-school class (lowers predictions for those students).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Public-school rate (NCES 2024: 15%). Independent schools are not required to write IEPs, so the real rate is likely lower."
+    },
+    {
+      "id": "independent_504_rate",
+      "question": "Share of students with a 504 plan in an independent-school class?",
+      "value": 0.03,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Who is in an independent-school class (flag only).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Public-school rate (OCR 2020-21: 3%)."
+    },
+    {
+      "id": "red_below",
+      "question": "Desks are red below what share correct?",
+      "value": 0.5,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Desk colors only. Never changes a prediction.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Display choice."
+    },
+    {
+      "id": "green_from",
+      "question": "Desks are green (target zone) from what share correct?",
+      "value": 0.7,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Desk colors only. Never changes a prediction.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Rosenshine (2012) gives about 80% as the target but no band; 70-90% is our band around it."
+    },
+    {
+      "id": "blue_from",
+      "question": "Desks are blue (little challenge) from what share correct?",
+      "value": 0.9,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Desk colors only. Never changes a prediction.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Upper edge of the 70-90% band."
+    },
+    {
+      "id": "suggestion_holds_up",
+      "question": "A suggested change 'holds up' if it wins in what share of the 200 re-tests?",
+      "value": 0.8,
+      "allowed": [
+        0.5,
+        1
+      ],
+      "affects": "Tab 4 suggestions.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our standard for 'reliable'; no published cutoff for this kind of check."
+    },
+    {
+      "id": "worth_adding_change",
+      "question": "An extra change is added to the plan only if it adds at least what share more improvement?",
+      "value": 0.1,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Tab 4 best plan.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Keeps the plan short; our choice."
+    },
+    {
+      "id": "max_changes",
+      "question": "Most changes in the suggested plan?",
+      "value": 3,
+      "allowed": [
+        1,
+        10
+      ],
+      "affects": "Tab 4 best plan.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Practical limit for a teacher; our choice."
+    },
+    {
+      "id": "worth_a_version",
+      "question": "An extra version of the assignment is suggested only if it adds at least what share more improvement?",
+      "value": 0.1,
+      "allowed": [
+        0,
+        1
+      ],
+      "affects": "Tab 5 versions.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Keeps the number of versions small; our choice."
+    },
+    {
+      "id": "max_versions",
+      "question": "Most versions of one assignment?",
+      "value": 4,
+      "allowed": [
+        1,
+        4
+      ],
+      "affects": "Tab 5 versions.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Practical limit (4 version colors exist)."
+    },
+    {
+      "id": "min_group",
+      "question": "Smallest group of students that gets its own version?",
+      "value": 4,
+      "allowed": [
+        1,
+        30
+      ],
+      "affects": "Tab 5 versions.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Practical limit; our choice."
+    },
+    {
+      "id": "fallback_difficulty",
+      "question": "If the SI can't back a difficulty rating with a quote from the assignment, what difficulty (1-5) is used?",
+      "value": 3,
+      "allowed": [
+        1,
+        5
+      ],
+      "affects": "Predictions for that assignment (always flagged to the teacher in tab 1).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Middle of the scale; favors neither end. The teacher is told to check it."
+    },
+    {
+      "id": "fallback_steps",
+      "question": "If the SI can't back a steps-per-problem rating with a quote, what value (1-5) is used?",
+      "value": 2,
+      "allowed": [
+        1,
+        5
+      ],
+      "affects": "Shown with the assignment (always flagged to the teacher in tab 1).",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Typical short multi-step problem; our choice."
+    },
+    {
+      "id": "reading_cut_1",
+      "question": "Reading load (Grade 9 class): text at or below what Flesch-Kincaid grade counts as load 1?",
+      "value": 3,
+      "allowed": [
+        0,
+        20
+      ],
+      "affects": "Reading-load flag only. Never changes a prediction. Each class grade above or below 9 moves all four cut-offs by one grade.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our cut-offs; no published table turns text grade into a 1-5 load."
+    },
+    {
+      "id": "reading_cut_2",
+      "question": "...at or below what text grade counts as load 2?",
+      "value": 5,
+      "allowed": [
+        0,
+        20
+      ],
+      "affects": "Reading-load flag only.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our cut-offs."
+    },
+    {
+      "id": "reading_cut_3",
+      "question": "...at or below what text grade counts as load 3?",
+      "value": 7,
+      "allowed": [
+        0,
+        20
+      ],
+      "affects": "Reading-load flag only.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our cut-offs."
+    },
+    {
+      "id": "reading_cut_4",
+      "question": "...at or below what text grade counts as load 4? (Above it is load 5.)",
+      "value": 9,
+      "allowed": [
+        0,
+        20
+      ],
+      "affects": "Reading-load flag only.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our cut-offs."
+    },
+    {
+      "id": "reading_long_words",
+      "question": "Texts longer than how many words get one more level of reading load?",
+      "value": 600,
+      "allowed": [
+        0,
+        100000
+      ],
+      "affects": "Reading-load flag only.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our choice."
+    },
+    {
+      "id": "reading_short_words",
+      "question": "Texts shorter than how many words get one less level of reading load?",
+      "value": 60,
+      "allowed": [
+        0,
+        100000
+      ],
+      "affects": "Reading-load flag only.",
+      "set_by": "Claude (default) - needs team review",
+      "date_set": "2026-12-17",
+      "reason": "Our choice."
+    },
+    {
+      "id": "max_topics",
+      "question": "Most topics the SI may list for one assignment?",
+      "value": 15,
+      "allowed": [
+        1,
+        30
+      ],
+      "affects": "Topics in this assignment (tab 1). The teacher confirms each one; nothing changes a prediction.",
+      "set_by": "Barbara Morrow",
+      "date_set": "2026-12-17",
+      "reason": "Assignments can cover more than 8 topics; 15 to be safe."
+    }
+  ],
+  "not_numbers_but_still_assumptions": [
+    "NAEP Grade 8 Algebra question difficulty is used for every math course and grade (Grade 6 Math through Calculus). Only Grade 8 Algebra was checked against real results (47 NAEP questions).",
+    "The practice boost comes from Algebra I tutoring software with instant feedback (KDD Cup 2010) and is used for every math course and for classroom work.",
+    "A school's SAT/ACT/ERB standing is assumed to be the same in earlier grades, and a graduating class stands in for current students.",
+    "Everything in 'Already taught' is treated as content the assignment builds on; the boost is the average across the topics listed."
+  ]
+}

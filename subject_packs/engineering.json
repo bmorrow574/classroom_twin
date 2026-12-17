@@ -15,5 +15,27 @@
   },
   "vocab_examples": "tolerance, torque, load, constraint, prototype, iteration, tensile",
   "notes": "score_from is an ASSUMPTION: synthetic students have no engineering score.",
-  "math_notation": true
+  "math_notation": true,
+  "item_word": "task",
+  "example_word": "worked example",
+  "example_layout": "steps",
+  "algebra_checks": true,
+  "check_message": "answering every task three times, comparing with the key and checking calculations where there are any",
+  "scaffold_label": "Add scaffolding (a step-by-step template or checklist; break tasks into smaller steps)",
+  "rewrite_guide": [
+    "Scaffolding: break a design task into the steps of the design process (define the problem, brainstorm, plan, build, test, improve), or add a template, checklist or hint.",
+    "Worked example: add one SIMILAR solved example before the first task it applies to (a calculation with units at each step, or a short annotated design decision). Never solve one of the assignment's own tasks.",
+    "Immediate feedback: add a \"Check yourself\" list of the criteria and constraints students can test their work against. Do not print answers on the student page.",
+    "Answer key at the end: the answer key you return is printed on a separate teacher page.",
+    "Easier/harder: change the number of criteria and constraints, how much is given (formulas, dimensions, a template), or how open-ended the task is. Keep the engineering concepts and units.",
+    "Safety instructions: keep them word for word; never remove or shorten them.",
+    "Simplify wording / define terms: shorter sentences; add a word bank of engineering terms.",
+    "Lower the math load: give the formula and units so the math is not the obstacle.",
+    "Hints must NEVER contain the answer, or a result that gives it away. A hint names the next step; it doesn't do it."
+  ],
+  "answer_guide": [
+    "multiple choice: ONLY the letter",
+    "a calculation: the value WITH its units",
+    "a design or explanation task: start with \"Key points:\" and list what a strong response includes"
+  ]
 }

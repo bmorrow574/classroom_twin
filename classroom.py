@@ -23,9 +23,11 @@ import calibration as cal
 from students import Student
 
 
-# Desk colors for predictions: bands around the 80% target (Rosenshine, 2012). [SETTING]
-BANDS = [(0.50, "#C0392B", "Below 50% correct"), (0.70, "#E08E2B", "50-69% correct"),
-         (0.90, "#2E8B57", "70-90% correct (target zone)"), (1.01, "#3A6EA5", "Above 90% correct")]
+# Desk colors for predictions: bands around the 80% target (Rosenshine, 2012).
+# The cutoffs are the team's values in assumptions.json.
+_R, _G, _B = (round(100 * cal.assume(k)) for k in ("red_below", "green_from", "blue_from"))
+BANDS = [(_R / 100, "#C0392B", f"Below {_R}% correct"), (_G / 100, "#E08E2B", f"{_R}-{_G - 1}% correct"),
+         (_B / 100, "#2E8B57", f"{_G}-{_B}% correct (target zone)"), (1.01, "#3A6EA5", f"Above {_B}% correct")]
 
 
 def band(p: float) -> tuple[str, str]:

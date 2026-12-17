@@ -15,5 +15,27 @@
   },
   "vocab_examples": "variable, loop, function, parameter, array, boolean, algorithm, iteration",
   "notes": "score_from is an ASSUMPTION: synthetic students have no CS score.",
-  "math_notation": true
+  "math_notation": true,
+  "item_word": "question",
+  "example_word": "worked example",
+  "example_layout": "steps",
+  "algebra_checks": false,
+  "check_message": "answering every question three times and comparing with the key",
+  "scaffold_label": "Add scaffolding (starter code, pseudocode or hints; break programs into smaller steps)",
+  "rewrite_guide": [
+    "Code: keep every code snippet exactly as written (indentation, names, capitalization, line breaks) unless a change says otherwise. Keep the same programming language; never switch languages.",
+    "Scaffolding: add starter code with blanks to fill in, pseudocode or comments that outline the steps, or a hint that names the concept to use (a loop, a condition, a list). You can break a program into smaller parts or functions.",
+    "Worked example: add one SIMILAR short program before the first question it applies to, traced step by step (what each line does and the value of each variable). Never solve one of the assignment's own questions.",
+    "Immediate feedback: add test cases students can run themselves, e.g. \"Check yourself: your function should return 6 for [1, 2, 3]\". Test cases must not give away the answer to a question.",
+    "Answer key at the end: the answer key you return is printed on a separate teacher page.",
+    "Easier/harder: easier = fewer requirements, starter code or the function header given, smaller inputs; harder = edge cases, efficiency, or no starter code. Keep the same concepts.",
+    "Simplify wording / define terms: shorter sentences; add a word bank (variable, loop, function...).",
+    "Hints must NEVER contain the code solution or the exact output. A hint names the concept or the next step."
+  ],
+  "answer_guide": [
+    "multiple choice: ONLY the letter",
+    "what code prints or returns: the EXACT output",
+    "writing or fixing code: start with \"Sample solution:\" and give a short correct solution, then \"Key points:\" with what any correct solution must do",
+    "an explanation: start with \"Key points:\""
+  ]
 }

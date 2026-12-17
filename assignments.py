@@ -62,6 +62,8 @@ class Assignment:
     language: str = ""                    # world language only: the target language (e.g. "Spanish")
     graded: bool = False                  # graded test or quiz (students try harder than on NAEP)
     taught: str = "taught"                # not_yet | being_taught | taught | review
+    practice_opps: float = 0.0            # average practice opportunities on the content it builds on
+                                          # ("Already taught" list; calibration.practice_opps)
     glossary: bool = False                # word bank / glossary of technical terms
     assignment_type: str = "Classwork"    # see ASSIGNMENT_TYPES
     course: str = ""                      # math course (Algebra I, Geometry, ...) or blank
@@ -145,6 +147,7 @@ def _p(theta: float, a: Assignment, w: dict) -> float:
     logit = cal.NAEP_D * cal.NAEP_A * (theta - cal.DIFFICULTY_B[int(a.difficulty)])
     if a.taught in ("not_yet", "being_taught"):
         logit -= w["untaught_logit"]
+    logit += w.get("practice_logit_per_opp", 0.0) * min(cal.PRACTICE_CAP, max(0.0, a.practice_opps))
     p = 1 / (1 + math.exp(-logit))
     if a.item_type == "mc":
         p = cal.MC_GUESS + (1 - cal.MC_GUESS) * p
@@ -153,11 +156,12 @@ def _p(theta: float, a: Assignment, w: dict) -> float:
 
 def supports_for(s: Student, a: Assignment, p_without: float) -> list[str]:
     """Supports that fit this student. Scaffolding and worked examples help students who are
-    not yet succeeding (expertise reversal: Kalyuga et al., 2003), so they count only below 50%."""
+    not yet succeeding (expertise reversal: Kalyuga et al., 2003), so they count only below the team's
+    cutoff (assumptions.json: support_only_below)."""
     out = []
-    if a.scaffolded and p_without < 0.5:
+    if a.scaffolded and p_without < cal.assume("support_only_below"):
         out.append("scaffolding on a stretch task")
-    if a.worked_examples and p_without < 0.5:
+    if a.worked_examples and p_without < cal.assume("support_only_below"):
         out.append("a worked example")
     if a.feedback == "immediate":
         out.append("immediate feedback")
@@ -187,18 +191,23 @@ def predict_student(s: Student, a: Assignment, w: dict = cal.MODEL_WEIGHTS,
             factors.append("Not yet taught: uses the smallest measured drop; the real drop is likely bigger")
         elif a.taught == "being_taught":
             factors.append("Being taught now (early practice)")
+        if a.practice_opps > 0:
+            factors.append(f"Practice on content it builds on (about {min(cal.PRACTICE_CAP, a.practice_opps):g} "
+                           "practice opportunities)")
         if s.grade != a.grade:
             factors.append(f"Grade {s.grade} student in a grade {a.grade} course")
     else:
-        a = Assignment(**{**asdict(a), "taught": "taught"})
+        a = Assignment(**{**asdict(a), "taught": "taught", "practice_opps": 0.0})
     p = _p(th, a, w)
     target = w["best_success_rate"]
-    if p < target - 0.10:
-        factors.insert(0, "Below the 70-90% zone (hard right now)")
-    elif p > target + 0.10:
-        factors.insert(0, "Above the 70-90% zone (little challenge)")
+    lo, hi = cal.assume("green_from"), cal.assume("blue_from")
+    zone = f"{round(100 * lo)}-{round(100 * hi)}% zone"
+    if p < lo:
+        factors.insert(0, f"Below the {zone} (hard right now)")
+    elif p > hi:
+        factors.insert(0, f"Above the {zone} (little challenge)")
     else:
-        factors.insert(0, "In the 70-90% zone")
+        factors.insert(0, f"In the {zone}")
 
     # ---- flags: shown to the teacher, never change the number ----
     weak_reader = s.ses.english_language_learner or s.scores.reading < 25
@@ -219,7 +228,12 @@ def _jittered(rng: random.Random) -> dict:
     """One draw of every value from its published range (calibration.RANGES)."""
     w = dict(cal.MODEL_WEIGHTS)
     for k, (lo, hi) in cal.RANGES.items():
-        w[k] = rng.uniform(lo, hi)
+        if k != "practice_logit_per_opp":
+            w[k] = rng.uniform(lo, hi)
+    # The practice boost gets its own draw (seeded from the current state, which it doesn't advance),
+    # so adding it left every other draw, and every earlier likely range, exactly as before.
+    lo, hi = cal.RANGES["practice_logit_per_opp"]
+    w["practice_logit_per_opp"] = random.Random(hash(rng.getstate())).uniform(lo, hi)
     return w
 
 
@@ -258,7 +272,7 @@ def predict_class(students: list[Student], a: Assignment, use_traits: bool = Tru
 
 
 def in_zone(df: pd.DataFrame) -> pd.Series:
-    return (df["pct_correct"] - cal.MODEL_WEIGHTS["best_success_rate"]).abs() <= 0.10
+    return df["pct_correct"].between(cal.assume("green_from"), cal.assume("blue_from"))
 
 
 def class_summary(df: pd.DataFrame, a: Assignment) -> dict:

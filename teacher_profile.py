@@ -161,3 +161,17 @@ def notes_for_prompt(profile: dict) -> list[str]:
 
 def setup_done(profile: dict) -> int:
     return len(profile["setup"])
+
+
+def bank_topics(profile: dict, topics: list[str], assignment: str) -> None:
+    """Topics the teacher CONFIRMED for an assignment (new Dec 17). They are added to the teacher's
+    'Already taught' choices and kept in a topic bank with the assignment and date. Nothing the SI
+    suggests is saved here unless the teacher confirmed it."""
+    today = dt.date.today().isoformat()
+    bank = profile.setdefault("topic_bank", [])
+    for t in topics:
+        t = t.strip()
+        if t and not any(b["topic"].lower() == t.lower() and b["assignment"] == assignment for b in bank):
+            bank.append({"topic": t, "assignment": assignment, "confirmed_on": today})
+    known = profile.get("prior_topics", [])
+    profile["prior_topics"] = sorted({*known, *(t.strip() for t in topics if t.strip())}, key=str.lower)

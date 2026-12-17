@@ -15,5 +15,25 @@
   },
   "vocab_examples": "slope, intercept, coefficient, variable, system, inequality",
   "notes": "Skill-by-skill layer and misconceptions are Algebra I (calibration.py SKILLS, MISCONCEPTIONS).",
-  "math_notation": true
+  "math_notation": true,
+  "item_word": "problem",
+  "example_word": "worked example",
+  "example_layout": "steps",
+  "algebra_checks": true,
+  "check_message": "solving every problem three times and checking the math",
+  "scaffold_label": "Add scaffolding (hints, break problems into smaller steps)",
+  "rewrite_guide": [
+    "Scaffolding: add a short hint under harder problems, or break a problem into labeled parts (a), (b).",
+    "Worked example: add one fully solved example (each step shown) before the first problem it applies to. Solve a SIMILAR problem with different numbers, never one of the assignment's own problems.",
+    "Immediate feedback: add a short \"Check yourself\" line (e.g. substitute your answer back in). Do not print answers on the student page.",
+    "Answer key at the end: the answer key you return is printed on a separate teacher page.",
+    "Misconception problem: add one \"find the mistake\" problem showing that exact mistake.",
+    "Easier/harder: change the numbers or the number of steps, not the topic.",
+    "Simplify wording / define terms: shorter sentences; add a word bank of the technical terms.",
+    "Lower the math load: give the formula or a worked calculation so the math is not the obstacle.",
+    "Hints must NEVER contain the answer, or a result that gives it away (for example, don't give the intercepts in a hint for a problem that asks for the intercepts). A hint names the next step; it doesn't do it."
+  ],
+  "answer_guide": [
+    "the correct final answer, short (a number, an equation or a point)"
+  ]
 }
