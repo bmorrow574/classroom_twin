@@ -898,8 +898,8 @@ with tab_upload:
                 jobs["notes"] = lambda: reader.get_text(npath, caller, handwriting=True)
             progress = st.empty()
             t_start = time.monotonic()
-            names = {"text": "the assignment", "key": "your answer key (handwriting included)",
-                     "notes": "your notes (handwriting included)"}
+            step_names = {"text": "the assignment", "key": "your answer key (handwriting included)",
+                          "notes": "your notes (handwriting included)"}
             done_list: list[str] = []
 
             def _report(label: str) -> None:
@@ -908,7 +908,7 @@ with tab_upload:
                                  + f"  ({time.monotonic() - t_start:.0f} s)")
 
             with st.spinner("Reading your files" + (" (handwriting included)…" if len(jobs) > 1 else "…")):
-                got = dict(zip(jobs, reader.parallel(list(jobs.values()), [names[k] for k in jobs], _report)))
+                got = dict(zip(jobs, reader.parallel(list(jobs.values()), [step_names[k] for k in jobs], _report)))
             text, how = got["text"]
             if len(text.split()) < 5:
                 raise reader.ReaderError(f"{path.name}: almost no text found.")
