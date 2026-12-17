@@ -307,6 +307,15 @@ def topics_panel(lr: dict) -> None:
                                        for t in tps["suggested"]]), hide_index=True, width="stretch")
 
 
+def _safe(f):
+    """Run f; on any error, log it and return None (for optional extras like the topic list)."""
+    try:
+        return f()
+    except Exception:              # noqa: BLE001
+        traceback.print_exc()
+        return None
+
+
 def compare_panel(cmp: dict | None, flags: list[str]) -> None:
     """How the assignment, answer key and teacher notes compare (tab 1, after reading)."""
     st.markdown("##### How your assignment, answer key and notes compare")
@@ -875,18 +884,45 @@ with tab_upload:
         try:
             caller = ask_ai()
             key_txt = notes_txt = None
+            # Round 1, all at the same time: the assignment's text, the key and the notes (handwriting included).
+            jobs = {"text": lambda: reader.get_text(path, caller)}
             if up_key is not None:
-                with st.spinner("Reading your answer key…"):
-                    kpath = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
-                    kpath.write_bytes(up_key.getvalue())
-                    key_txt = reader.get_text(kpath, caller, handwriting=True)[0]
+                kpath = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
+                kpath.write_bytes(up_key.getvalue())
+                jobs["key"] = lambda: reader.get_text(kpath, caller, handwriting=True)
             if up_notes is not None:
-                with st.spinner("Reading your lesson notes…"):
-                    npath = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
-                    npath.write_bytes(up_notes.getvalue())
-                    notes_txt = reader.get_text(npath, caller, handwriting=True)[0]
-            with st.spinner("Reading the assignment twice and checking every answer against the page…"):
-                result = reader.analyze(path, caller, subject, int(grade), language, key_txt, with_prior(notes_txt))
+                npath = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
+                npath.write_bytes(up_notes.getvalue())
+                jobs["notes"] = lambda: reader.get_text(npath, caller, handwriting=True)
+            with st.spinner("Reading your files" + (" (handwriting included)…" if len(jobs) > 1 else "…")):
+                got = dict(zip(jobs, reader.parallel(list(jobs.values()))))
+            text, how = got["text"]
+            if len(text.split()) < 5:
+                raise reader.ReaderError(f"{path.name}: almost no text found.")
+            key_txt = got["key"][0] if "key" in got else None
+            notes_txt = got["notes"][0] if "notes" in got else None
+            # Round 2, all at the same time: the two reads of the assignment, the topic list, and (if a key or
+            # notes were uploaded) the two comparison reads. The comparison checks every math skill; only the
+            # assignment's own skills are kept once the reading has found them.
+            cmp, cmp_flags, cmp_error = None, [], {}
+            all_skills = list(cal.SKILLS) if subjects.pack(subject).get("skill_layer") else []
+
+            def _compare():
+                try:
+                    return reader.compare_documents(text, caller, subject, int(grade), key_txt, notes_txt, all_skills)
+                except Exception as e:  # noqa: BLE001 — the reading itself still goes ahead
+                    traceback.print_exc()
+                    cmp_error["e"] = e
+                    return None
+
+            with st.spinner("Reading the assignment twice, listing its topics"
+                            + (" and comparing it with your key and notes" if key_txt or notes_txt else "")
+                            + " — every answer checked against the page…"):
+                result, topics, cmp = reader.parallel([
+                    lambda: reader.analyze_text(text, how, caller, subjects.canonical(subject), int(grade), language,
+                                                key_txt, with_prior(notes_txt)),
+                    lambda: _safe(lambda: reader.extract_topics(text, caller, subject, int(grade))),
+                    _compare if (key_txt or notes_txt) else (lambda: None)])
                 final, flags = reader.auto_settings(result)
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)
@@ -898,25 +934,15 @@ with tab_upload:
                     reader.save_key_text(saved.name, key_txt)
                 if notes_txt:
                     reader.save_notes_text(saved.name, notes_txt)
-            cmp, cmp_flags = None, []
-            if key_txt or notes_txt:
-                with st.spinner("Comparing your assignment, answer key and notes (two reads, every quote checked)…"):
-                    try:
-                        cmp = reader.compare_documents(result["text"], caller, subject, int(grade), key_txt,
-                                                       notes_txt, final.get("skills") or [])
-                        reader.save_compare(saved.name, cmp)
-                        cmp_flags = reader.compare_flags(cmp, final.get("vocab_load"))
-                    except Exception as e:      # noqa: BLE001 — the reading itself is already saved
-                        traceback.print_exc()
-                        cmp_flags = [f"The comparison of your documents could not run ({type(e).__name__}). "
-                                     "The assignment itself was read and saved."]
-            topics = None
-            with st.spinner("Listing the topics in this assignment (every topic checked against the page)…"):
-                try:
-                    topics = reader.extract_topics(result["text"], caller, subject, int(grade))
+                if topics:
                     reader.save_topics(saved.name, topics)
-                except Exception:              # noqa: BLE001 — the reading itself is already saved
-                    traceback.print_exc()
+                if cmp:
+                    cmp = reader.keep_skills(cmp, final.get("skills") or [])
+                    reader.save_compare(saved.name, cmp)
+                    cmp_flags = reader.compare_flags(cmp, final.get("vocab_load"))
+                elif cmp_error:
+                    cmp_flags = [f"The comparison of your documents could not run ({type(cmp_error['e']).__name__}). "
+                                 "The assignment itself was read and saved."]
             st.session_state["last_read"] = dict(result=result, final=final, flags=flags, name=saved.name,
                                                  file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt),
                                                  cmp=cmp, cmp_flags=cmp_flags, topics=topics)

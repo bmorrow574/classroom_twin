@@ -630,6 +630,17 @@ def write_log(rows: list[dict]) -> None:
         w.writerows(rows)
 
 
+def parallel(funcs: list) -> list:
+    """Run independent SI calls at the same time (they spend their time waiting for Gemini) and return their
+    results in order. An error in any of them is raised here, as if the calls had run one after another."""
+    from concurrent.futures import ThreadPoolExecutor
+    if len(funcs) <= 1:
+        return [f() for f in funcs]
+    with ThreadPoolExecutor(max_workers=len(funcs)) as pool:
+        futures = [pool.submit(f) for f in funcs]
+        return [f.result() for f in futures]
+
+
 def analyze(path: Path, ask_ai, subject: str = "math", grade: int = 9, language: str = "",
             answer_key: str | None = None, lesson_notes: str | None = None) -> dict:
     """Get the text, compute reading load, read twice with AI, check everything.
@@ -649,8 +660,8 @@ def analyze_text(text: str, how: str, ask_ai, subject: str = "math", grade: int 
         stats = dict(stats, reading_load=2, grade_level=None,
                      note="not computed for world-language text (set to 2; fix it in tab 1 if needed)")
     prompt = build_prompt(text, subject, grade, language, answer_key, lesson_notes)
-    reads = [check_read(parse_json(ask_ai([{"type": "text", "text": prompt}])), text, subject)
-             for _ in range(2)]
+    raws = parallel([lambda: ask_ai([{"type": "text", "text": prompt}])] * 2)   # the two reads at the same time
+    reads = [check_read(parse_json(r), text, subject) for r in raws]
     return dict(text=text, how=how, stats=stats, subject=subject, grade=grade, language=language,
                 used_key=bool(answer_key), used_notes=bool(lesson_notes), combined=combine_reads(*reads))
 
@@ -1046,14 +1057,22 @@ def compare_documents(text: str, ask_ai, subject: str = "math", grade: int = 9, 
     if not answer_key and not lesson_notes:
         return None
     prompt = compare_prompt(text, answer_key, lesson_notes, subject, grade, skills or [])
-    reads = [_check_compare(parse_json(ask_ai([{"type": "text", "text": prompt}])), text, answer_key, lesson_notes)
-             for _ in range(2)]
+    raws = parallel([lambda: ask_ai([{"type": "text", "text": prompt}])] * 2)   # the two reads at the same time
+    reads = [_check_compare(parse_json(r), text, answer_key, lesson_notes) for r in raws]
     out = _agree(*reads)
     if lesson_notes:
         out["notes_reading"] = reading_stats(lesson_notes, grade)
         out["assignment_reading"] = reading_stats(text, grade)
     out["has_key"], out["has_notes"] = bool(answer_key), bool(lesson_notes)
     return out
+
+
+def keep_skills(cmp: dict | None, skills: list[str]) -> dict | None:
+    """The comparison runs at the same time as the reading, so it checks every math skill; keep only the
+    assignment's own skills once the reading has found them."""
+    if cmp:
+        cmp["skills_in_notes"] = {k: v for k, v in cmp.get("skills_in_notes", {}).items() if k in skills}
+    return cmp
 
 
 def compare_flags(cmp: dict | None, assignment_vocab: int | None = None) -> list[str]:
