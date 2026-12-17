@@ -279,7 +279,23 @@ def _save_topics(lr: dict, chosen: list[str]) -> None:
 
 
 def topics_panel(lr: dict) -> None:
-    """Tab 1, after reading: the SI's topics for the teacher to confirm."""
+    """Tab 1, after reading: the SI's topics for the teacher to confirm (listed when the teacher asks)."""
+    if not lr.get("topics"):
+        st.markdown("##### Topics in this assignment")
+        if st.button("Find the topics in this assignment", key=f"find_topics_{reader._slug(lr['name'])}"):
+            with st.spinner("Listing the topics (one SI call; every topic checked against the page)…"):
+                try:
+                    res = lr["result"]
+                    lr["topics"] = reader.extract_topics(res["text"], ask_ai(), res.get("subject", "math"),
+                                                         int(res.get("grade", 9)))
+                    reader.save_topics(lr["name"], lr["topics"])
+                except Exception as e:      # noqa: BLE001
+                    st.error(f"The topics could not be listed right now: {e}")
+                    return
+            st.rerun()
+        st.caption("Optional. The SI lists the topics; you confirm them, and they are added to your “Already "
+                   "taught” list.")
+        return
     tps = lr.get("topics") or {"suggested": [], "dropped": 0, "confirmed": []}
     options = [t["topic"] for t in tps["suggested"]]
     st.markdown("##### Topics in this assignment")
@@ -914,32 +930,14 @@ with tab_upload:
                 raise reader.ReaderError(f"{path.name}: almost no text found.")
             key_txt = got["key"][0] if "key" in got else None
             notes_txt = got["notes"][0] if "notes" in got else None
-            # Round 2, all at the same time: the two reads of the assignment, the topic list, and (if a key or
-            # notes were uploaded) the two comparison reads. The comparison checks every math skill; only the
-            # assignment's own skills are kept once the reading has found them.
-            cmp, cmp_flags, cmp_error = None, [], {}
-            all_skills = list(cal.SKILLS) if subjects.pack(subject).get("skill_layer") else []
-
-            def _compare():
-                try:
-                    return reader.compare_documents(text, caller, subject, int(grade), key_txt, notes_txt, all_skills)
-                except Exception as e:  # noqa: BLE001 — the reading itself still goes ahead
-                    traceback.print_exc()
-                    cmp_error["e"] = e
-                    return None
-
-            with st.spinner("Reading the assignment twice, listing its topics"
-                            + (" and comparing it with your key and notes" if key_txt or notes_txt else "")
-                            + " — every answer checked against the page…"):
-                notes_for_si = with_prior(notes_txt)          # read the sidebar HERE, never inside the threads
-                canon = subjects.canonical(subject)
-                result, topics, cmp = reader.parallel([
-                    lambda: reader.analyze_text(text, how, caller, canon, int(grade), language, key_txt, notes_for_si),
-                    lambda: _safe(lambda: reader.extract_topics(text, caller, subject, int(grade))),
-                    _compare if (key_txt or notes_txt) else (lambda: None)],
-                    ["the two reads of the assignment", "the topic list",
-                     "the comparison with your key and notes" if (key_txt or notes_txt) else "(no comparison needed)"],
-                    _report)
+            # Round 2: the two reads of the assignment only. The topic list and the comparison with the key and
+            # notes run later, when the teacher clicks their buttons, so the predictions are ready sooner.
+            cmp, cmp_flags, topics = None, [], None
+            notes_for_si = with_prior(notes_txt)          # read the sidebar HERE, never inside the threads
+            canon = subjects.canonical(subject)
+            with st.spinner("Reading the assignment twice and checking every answer against the page…"):
+                result = reader.analyze_text(text, how, caller, canon, int(grade), language, key_txt, notes_for_si)
+                _report("the two reads of the assignment")
                 final, flags = reader.auto_settings(result)
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)
@@ -951,15 +949,6 @@ with tab_upload:
                     reader.save_key_text(saved.name, key_txt)
                 if notes_txt:
                     reader.save_notes_text(saved.name, notes_txt)
-                if topics:
-                    reader.save_topics(saved.name, topics)
-                if cmp:
-                    cmp = reader.keep_skills(cmp, final.get("skills") or [])
-                    reader.save_compare(saved.name, cmp)
-                    cmp_flags = reader.compare_flags(cmp, final.get("vocab_load"))
-                elif cmp_error:
-                    cmp_flags = [f"The comparison of your documents could not run ({type(cmp_error['e']).__name__}). "
-                                 "The assignment itself was read and saved."]
             st.session_state["last_read"] = dict(result=result, final=final, flags=flags, name=saved.name,
                                                  file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt),
                                                  cmp=cmp, cmp_flags=cmp_flags, topics=topics)
@@ -989,6 +978,25 @@ with tab_upload:
         topics_panel(lr)
         if lr.get("cmp") or lr.get("cmp_flags"):
             compare_panel(lr.get("cmp"), lr.get("cmp_flags") or [])
+        elif lr.get("has_key") or lr.get("has_notes"):
+            st.markdown("##### How your assignment, answer key and notes compare")
+            if st.button("Compare my assignment with my answer key and notes",
+                         key=f"compare_{reader._slug(lr['name'])}"):
+                with st.spinner("Comparing (two SI reads; every quote checked)…"):
+                    try:
+                        res = lr["result"]
+                        kt, nt = reader.key_text(lr["name"]), reader.notes_text(lr["name"])
+                        c = reader.compare_documents(res["text"], ask_ai(), res.get("subject", "math"),
+                                                     int(res.get("grade", 9)), kt, nt, lr["final"].get("skills") or [])
+                        reader.save_compare(lr["name"], c)
+                        lr["cmp"], lr["cmp_flags"] = c, reader.compare_flags(c, lr["final"].get("vocab_load"))
+                    except Exception as e:  # noqa: BLE001
+                        st.error(f"The comparison could not run right now: {e}")
+                        st.stop()
+                st.rerun()
+            st.caption("Optional. Finds words in the assignment your notes never use or name differently, notes "
+                       "written above the assignment's level, skills the notes don't teach, and problems with no "
+                       "answer in your key.")
         with st.expander("Fix a setting (optional)", expanded=bool(lr["flags"])):
             with st.form("fix_form"):
                 new_name = st.text_input("Assignment name", value=lr["name"])
