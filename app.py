@@ -29,6 +29,8 @@ from dataclasses import replace
 import shutil
 from pathlib import Path
 
+import time
+
 import pandas as pd
 from datetime import date
 import streamlit as st
@@ -894,8 +896,19 @@ with tab_upload:
                 npath = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
                 npath.write_bytes(up_notes.getvalue())
                 jobs["notes"] = lambda: reader.get_text(npath, caller, handwriting=True)
+            progress = st.empty()
+            t_start = time.monotonic()
+            names = {"text": "the assignment", "key": "your answer key (handwriting included)",
+                     "notes": "your notes (handwriting included)"}
+            done_list: list[str] = []
+
+            def _report(label: str) -> None:
+                done_list.append(label)
+                progress.caption("Done so far: " + "; ".join(done_list)
+                                 + f"  ({time.monotonic() - t_start:.0f} s)")
+
             with st.spinner("Reading your files" + (" (handwriting included)…" if len(jobs) > 1 else "…")):
-                got = dict(zip(jobs, reader.parallel(list(jobs.values()))))
+                got = dict(zip(jobs, reader.parallel(list(jobs.values()), [names[k] for k in jobs], _report)))
             text, how = got["text"]
             if len(text.split()) < 5:
                 raise reader.ReaderError(f"{path.name}: almost no text found.")
@@ -918,11 +931,15 @@ with tab_upload:
             with st.spinner("Reading the assignment twice, listing its topics"
                             + (" and comparing it with your key and notes" if key_txt or notes_txt else "")
                             + " — every answer checked against the page…"):
+                notes_for_si = with_prior(notes_txt)          # read the sidebar HERE, never inside the threads
+                canon = subjects.canonical(subject)
                 result, topics, cmp = reader.parallel([
-                    lambda: reader.analyze_text(text, how, caller, subjects.canonical(subject), int(grade), language,
-                                                key_txt, with_prior(notes_txt)),
+                    lambda: reader.analyze_text(text, how, caller, canon, int(grade), language, key_txt, notes_for_si),
                     lambda: _safe(lambda: reader.extract_topics(text, caller, subject, int(grade))),
-                    _compare if (key_txt or notes_txt) else (lambda: None)])
+                    _compare if (key_txt or notes_txt) else (lambda: None)],
+                    ["the two reads of the assignment", "the topic list",
+                     "the comparison with your key and notes" if (key_txt or notes_txt) else "(no comparison needed)"],
+                    _report)
                 final, flags = reader.auto_settings(result)
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)

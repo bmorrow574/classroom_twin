@@ -239,6 +239,7 @@ def _gemini_caller(key: str):
                 if time.monotonic() - start > AI_TOTAL_S:
                     raise ReaderError(f"Gemini did not answer within {AI_TOTAL_S // 60} minutes — please try again "
                                       "later. Details: " + "; ".join(problems[-4:]))
+                t0 = time.monotonic()
                 try:
                     reply = client.models.generate_content(model=model, contents=parts)
                 except errors.ClientError as e:
@@ -248,6 +249,7 @@ def _gemini_caller(key: str):
                         break
                     if code == 429:                       # too many requests right now
                         problems.append(f"{model}: rate limit")
+                        print(f"[SI] {model}: rate limit, retrying", flush=True)
                         time.sleep(RETRY_WAIT[attempt])
                         continue
                     raise ReaderError(f"Gemini refused the key or request: {e}") from None
@@ -258,7 +260,9 @@ def _gemini_caller(key: str):
                     problems.append(f"{model}: no answer ({type(e).__name__})")
                     break
                 working["model"] = LAST_MODEL = model
+                print(f"[SI] {model} answered in {time.monotonic() - t0:.0f}s", flush=True)   # shows in the logs
                 return reply.text or ""
+        print("[SI] no answer: " + "; ".join(problems[-4:]), flush=True)
         raise ReaderError("Gemini is busy or unavailable right now — please try again in a few minutes. "
                           "Details: " + "; ".join(problems[-4:]))
     return ask_ai
@@ -297,9 +301,17 @@ HANDWRITING_PROMPT = ("Transcribe EVERYTHING on these pages, both printed text a
 MAX_HANDWRITING_PAGES = 12
 
 
+_PDFIUM_LOCK = __import__("threading").Lock()   # the PDF drawing library must not draw two files at once
+
+
 def page_images(path: Path, scale: float = 2.0) -> list[bytes]:
     """Each PDF page drawn as a PNG, INCLUDING pen and highlighter marks added on a tablet (annotations).
     The typed text layer of a PDF leaves out handwriting, so keys and notes are read from these pictures."""
+    with _PDFIUM_LOCK:
+        return _page_images(path, scale)
+
+
+def _page_images(path: Path, scale: float) -> list[bytes]:
     import io
     import pypdfium2 as pdfium
     pdf = pdfium.PdfDocument(str(path))
@@ -630,15 +642,33 @@ def write_log(rows: list[dict]) -> None:
         w.writerows(rows)
 
 
-def parallel(funcs: list) -> list:
+# How many SI calls may run at the same time. 1 = one after another (the default: on Dec 17 running 5-6 at once
+# made reading about twice as SLOW, most likely because Gemini throttles requests sent together). To try more,
+# set the environment variable SI_PARALLEL (on Render: Environment) to 2 or 3 and compare the [SI] times in the logs.
+MAX_PARALLEL = max(1, int(os.environ.get("SI_PARALLEL", "1") or 1))
+
+
+def parallel(funcs: list, labels: list[str] | None = None, report=None) -> list:
     """Run independent SI calls at the same time (they spend their time waiting for Gemini) and return their
-    results in order. An error in any of them is raised here, as if the calls had run one after another."""
-    from concurrent.futures import ThreadPoolExecutor
-    if len(funcs) <= 1:
+    results in order. The functions must not touch the Streamlit page (they run in other threads); report(label)
+    is called back HERE, in the caller's thread, as each one finishes, so the page can show progress.
+    An error in any of them is raised as soon as it happens; the others are abandoned, not waited for."""
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    if len(funcs) <= 1 and report is None:
         return [f() for f in funcs]
-    with ThreadPoolExecutor(max_workers=len(funcs)) as pool:
+    pool = ThreadPoolExecutor(max_workers=max(1, min(len(funcs), MAX_PARALLEL)))
+    try:
         futures = [pool.submit(f) for f in funcs]
+        pending = set(futures)
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for f in done:
+                f.result()                                   # raises the error now, if there was one
+                if report and labels:
+                    report(labels[futures.index(f)])
         return [f.result() for f in futures]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def analyze(path: Path, ask_ai, subject: str = "math", grade: int = 9, language: str = "",
