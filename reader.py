@@ -61,7 +61,10 @@ MODEL = "claude-sonnet-5-5"                 # used with an Anthropic key
 GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash",
                  "gemini-3.5-flash-lite"]
 RETRY_WAIT = [2, 5, 0]                       # seconds to wait before retrying a rate-limited model
-AI_TIMEOUT_S = 120                           # one AI request may take at most this long, then the next model is tried
+AI_TIMEOUT_S = 60                            # one Gemini request may take at most this long, then the next model is tried
+CLAUDE_TIMEOUT_S = 150                       # one Claude request (backup SI) may take at most this long
+COOLDOWN_S = 120                             # a Gemini model that was busy or rate-limited is skipped this long
+FALLBACK_AFTER_S = 90                        # with a Claude key, switch to Claude after this long without a Gemini answer
 AI_TOTAL_S = 300                             # give up (with a message) after this long in total
 LAST_MODEL = ""                              # the model that actually answered (recorded in the log)
 APPROVED_DIR = Path("assignments_approved")
@@ -182,6 +185,8 @@ def make_ai_caller():
     content_blocks use one format for both services:
       {"type": "text", "text": ...}  or  {"type": "image"/"document", "source": {"media_type", "data" (base64)}}"""
     ai = which_ai()
+    if ai == "gemini" and load_api_key():
+        return _with_backup(_gemini_caller(load_gemini_key(), FALLBACK_AFTER_S), _anthropic_caller(load_api_key()))
     if ai == "gemini":
         return _gemini_caller(load_gemini_key())
     if ai == "anthropic":
@@ -190,30 +195,63 @@ def make_ai_caller():
                       "or put it in gemini_api_key.txt in the classroom_twin folder.")
 
 
+def _with_backup(gemini, claude):
+    """Gemini first; if every Gemini model is busy or rate-limited, the same request goes to Claude.
+    A refused key or a bad request is NOT sent on (that needs fixing, not a second SI)."""
+    def ask_ai(content) -> str:
+        try:
+            return gemini(content)
+        except ReaderError as e:
+            if "refused" in str(e):
+                raise
+            print(f"[SI] switching to Claude: {str(e)[:160]}", flush=True)
+            return claude(content)
+    return ask_ai
+
+
 def _anthropic_caller(key: str):
     try:
         import anthropic
     except ImportError:
         raise ReaderError("The anthropic library is missing. Run:  pip install -r requirements.txt") from None
-    client = anthropic.Anthropic(api_key=key, timeout=AI_TIMEOUT_S, max_retries=1)
+    client = anthropic.Anthropic(api_key=key, timeout=CLAUDE_TIMEOUT_S, max_retries=2)
 
     def ask_ai(content) -> str:
         global LAST_MODEL
-        msg = client.messages.create(model=MODEL, max_tokens=3000,
-                                     messages=[{"role": "user", "content": content}])
+        t0 = time.monotonic()
+        try:
+            msg = client.messages.create(model=MODEL, max_tokens=8000,
+                                         messages=[{"role": "user", "content": content}])
+        except anthropic.AuthenticationError as e:
+            raise ReaderError(f"Claude refused the key: {e}") from None
+        except anthropic.APIError as e:
+            print(f"[SI] {MODEL}: no answer ({type(e).__name__})", flush=True)
+            raise ReaderError("Both Gemini and Claude are busy right now — please try again in a few minutes. "
+                              f"Details: {type(e).__name__}") from None
         LAST_MODEL = MODEL
+        print(f"[SI] {MODEL} answered in {time.monotonic() - t0:.0f}s", flush=True)
         return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
     return ask_ai
 
 
-def _gemini_caller(key: str):
+# Remembered across readings (not per click): the model that last answered, and models to skip for now.
+_GEMINI_WORKING = {"model": None}
+_GEMINI_COOLDOWN: dict[str, float] = {}
+
+
+def _gemini_caller(key: str, total_s: int | None = None):
     try:
         from google import genai
         from google.genai import errors, types
     except ImportError:
         raise ReaderError("The Gemini library is missing. Run:  pip install -r requirements.txt") from None
     client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT_S * 1000))
-    working = {"model": None}
+    working = _GEMINI_WORKING
+    total_s = total_s or AI_TOTAL_S
+
+    def cool(model: str, why: str) -> None:
+        _GEMINI_COOLDOWN[model] = time.monotonic() + COOLDOWN_S
+        print(f"[SI] {model}: {why}; skipped for {COOLDOWN_S // 60} min", flush=True)
 
     def to_parts(content):
         parts = []
@@ -229,16 +267,18 @@ def _gemini_caller(key: str):
     def ask_ai(content) -> str:
         global LAST_MODEL
         parts = to_parts(content)
-        # Try the model that worked last time first, then the others, newest first.
-        order = ([working["model"]] if working["model"] else []) + \
-                [m for m in GEMINI_MODELS if m != working["model"]]
+        # The model that worked last time first, then the others; models that just failed go last.
+        now = time.monotonic()
+        first = [working["model"]] if working["model"] else []
+        rest = [m for m in GEMINI_MODELS if m not in first]
+        order = sorted(first + rest, key=lambda m: (_GEMINI_COOLDOWN.get(m, 0) > now, m not in first))
         problems = []
         start = time.monotonic()
         for model in order:
-            for attempt in range(3):                      # rate-limited models get two retries
-                if time.monotonic() - start > AI_TOTAL_S:
-                    raise ReaderError(f"Gemini did not answer within {AI_TOTAL_S // 60} minutes — please try again "
-                                      "later. Details: " + "; ".join(problems[-4:]))
+            for attempt in range(2):                      # a rate-limited model gets one quick retry
+                if time.monotonic() - start > total_s:
+                    raise ReaderError(f"Gemini is busy: no answer within {total_s} seconds. "
+                                      "Details: " + "; ".join(problems[-4:]))
                 t0 = time.monotonic()
                 try:
                     reply = client.models.generate_content(model=model, contents=parts)
@@ -249,17 +289,23 @@ def _gemini_caller(key: str):
                         break
                     if code == 429:                       # too many requests right now
                         problems.append(f"{model}: rate limit")
-                        print(f"[SI] {model}: rate limit, retrying", flush=True)
-                        time.sleep(RETRY_WAIT[attempt])
-                        continue
+                        if attempt == 0:
+                            print(f"[SI] {model}: rate limit, retrying once", flush=True)
+                            time.sleep(RETRY_WAIT[attempt])
+                            continue
+                        cool(model, "rate limit")
+                        break
                     raise ReaderError(f"Gemini refused the key or request: {e}") from None
                 except errors.ServerError as e:           # 500/503/504: this model is busy → try the next model
                     problems.append(f"{model}: busy ({getattr(e, 'code', '')})")
+                    cool(model, f"busy ({getattr(e, 'code', '')})")
                     break
                 except Exception as e:                    # timeout or network problem → try the next model
                     problems.append(f"{model}: no answer ({type(e).__name__})")
+                    cool(model, f"no answer within {AI_TIMEOUT_S}s ({type(e).__name__})")
                     break
                 working["model"] = LAST_MODEL = model
+                _GEMINI_COOLDOWN.pop(model, None)
                 print(f"[SI] {model} answered in {time.monotonic() - t0:.0f}s", flush=True)   # shows in the logs
                 return reply.text or ""
         print("[SI] no answer: " + "; ".join(problems[-4:]), flush=True)

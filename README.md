@@ -252,7 +252,7 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 
 | Layer | Technology |
 |---|---|
-| SI | Google Gemini (falls back between models when one is busy) |
+| SI | Google Gemini (falls back between models when one is busy); Anthropic Claude as an automatic backup when every Gemini model is busy or rate-limited (needs `ANTHROPIC_API_KEY`) |
 | App | Streamlit |
 | Hosting | Render (Starter plan, 1 GB disk for saved work) |
 | Math checking | SymPy |
