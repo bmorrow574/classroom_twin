@@ -17,22 +17,22 @@
         5
       ],
       "affects": "'Already taught' boost. The boost per opportunity comes from KDD Cup 2010 data; this converts days into opportunities.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "No published conversion from class days to practice opportunities. 1 is a cautious choice; a day with many practice problems could be worth more."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. No published conversion from class days to practice opportunities. 1 is a cautious choice; a day with many practice problems could be worth more."
     },
     {
       "id": "class_days_few_days",
       "question": "'Introduced in the last few days' = how many class days?",
-      "value": 2,
+      "value": 3,
       "allowed": [
         0,
         5
       ],
       "affects": "'Already taught' boost.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Reading of the wording."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Changed by team review from 2 to 3. Earlier default reason: Reading of the wording."
     },
     {
       "id": "class_days_one_week",
@@ -43,9 +43,9 @@
         7
       ],
       "affects": "'Already taught' boost.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Assumes the class meets daily. Change it if your class meets fewer days a week (block schedule)."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Assumes the class meets daily. Change it if your class meets fewer days a week (block schedule)."
     },
     {
       "id": "class_days_two_three_weeks",
@@ -56,22 +56,22 @@
         21
       ],
       "affects": "'Already taught' boost.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Middle of 10-15 days, meeting daily."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Middle of 10-15 days, meeting daily."
     },
     {
       "id": "class_days_month",
       "question": "'About a month' = how many class days?",
-      "value": 20,
+      "value": 18,
       "allowed": [
         0,
         31
       ],
       "affects": "'Already taught' boost (above the cap, no further effect).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "About 4 school weeks, meeting daily."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Changed by team review from 20 to 18. Earlier default reason: About 4 school weeks, meeting daily."
     },
     {
       "id": "class_days_more_than_month",
@@ -82,22 +82,22 @@
         200
       ],
       "affects": "'Already taught' boost (above the cap, no further effect).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "About 6 school weeks, meeting daily."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. About 6 school weeks, meeting daily."
     },
     {
       "id": "class_days_earlier_year",
       "question": "'Taught in an earlier year' = how many class days of practice still count, after forgetting?",
-      "value": 5,
+      "value": 10,
       "allowed": [
         0,
         200
       ],
       "affects": "'Already taught' boost.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Forgetting over a summer is well documented, but no source gives its size in practice opportunities."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Changed by team review from 5 to 10. Earlier default reason: Forgetting over a summer is well documented, but no source gives its size in practice opportunities."
     },
     {
       "id": "practice_cap",
@@ -108,9 +108,9 @@
         10
       ],
       "affects": "'Already taught' boost.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "The KDD Cup 2010 data used for the boost stop at try 11, so the program does not go past 10. It cannot be raised without new data."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. The KDD Cup 2010 data used for the boost stop at try 11, so the program does not go past 10. It cannot be raised without new data."
     },
     {
       "id": "best_guess_position",
@@ -121,9 +121,9 @@
         1
       ],
       "affects": "Every value with a published range: graded test boost, not-yet-taught drop, practice boost, each support, independent-school shift. The likely range shown to teachers is not affected.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "The middle keeps the best guess inside the likely range and favors neither end."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. The middle keeps the best guess inside the likely range and favors neither end."
     },
     {
       "id": "support_only_below",
@@ -134,9 +134,9 @@
         1
       ],
       "affects": "Support boost for scaffolding and worked examples.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Kalyuga et al. (2003) show these supports help novices and can hurt experts (expertise reversal), but give no cutoff. 50% is our line between them."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Kalyuga et al. (2003) show these supports help novices and can hurt experts (expertise reversal), but give no cutoff. 50% is our line between them."
     },
     {
       "id": "independent_ell_rate",
@@ -147,9 +147,9 @@
         1
       ],
       "affects": "Who is in an independent-school class (lowers predictions for those students).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "No national independent-school figure was found, so the public-school rate (NCES 2024: 10.6%) is used. Your school's own rate is better."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. No national independent-school figure was found, so the public-school rate (NCES 2024: 10.6%) is used. Your school's own rate is better."
     },
     {
       "id": "independent_iep_rate",
@@ -160,9 +160,9 @@
         1
       ],
       "affects": "Who is in an independent-school class (lowers predictions for those students).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Public-school rate (NCES 2024: 15%). Independent schools are not required to write IEPs, so the real rate is likely lower."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Public-school rate (NCES 2024: 15%). Independent schools are not required to write IEPs, so the real rate is likely lower."
     },
     {
       "id": "independent_504_rate",
@@ -173,9 +173,9 @@
         1
       ],
       "affects": "Who is in an independent-school class (flag only).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Public-school rate (OCR 2020-21: 3%)."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Public-school rate (OCR 2020-21: 3%)."
     },
     {
       "id": "red_below",
@@ -186,9 +186,9 @@
         1
       ],
       "affects": "Desk colors only. Never changes a prediction.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Display choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Display choice."
     },
     {
       "id": "green_from",
@@ -199,9 +199,9 @@
         1
       ],
       "affects": "Desk colors only. Never changes a prediction.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Rosenshine (2012) gives about 80% as the target but no band; 70-90% is our band around it."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Rosenshine (2012) gives about 80% as the target but no band; 70-90% is our band around it."
     },
     {
       "id": "blue_from",
@@ -212,9 +212,9 @@
         1
       ],
       "affects": "Desk colors only. Never changes a prediction.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Upper edge of the 70-90% band."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Upper edge of the 70-90% band."
     },
     {
       "id": "suggestion_holds_up",
@@ -225,9 +225,9 @@
         1
       ],
       "affects": "Tab 4 suggestions.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our standard for 'reliable'; no published cutoff for this kind of check."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our standard for 'reliable'; no published cutoff for this kind of check."
     },
     {
       "id": "worth_adding_change",
@@ -238,22 +238,22 @@
         1
       ],
       "affects": "Tab 4 best plan.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Keeps the plan short; our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Keeps the plan short; our choice."
     },
     {
       "id": "max_changes",
       "question": "Most changes in the suggested plan?",
-      "value": 3,
+      "value": 5,
       "allowed": [
         1,
         10
       ],
       "affects": "Tab 4 best plan.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Practical limit for a teacher; our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Changed by team review from 3 to 5. Earlier default reason: Practical limit for a teacher; our choice."
     },
     {
       "id": "worth_a_version",
@@ -264,9 +264,9 @@
         1
       ],
       "affects": "Tab 5 versions.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Keeps the number of versions small; our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Keeps the number of versions small; our choice."
     },
     {
       "id": "max_versions",
@@ -277,9 +277,9 @@
         4
       ],
       "affects": "Tab 5 versions.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Practical limit (4 version colors exist)."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Practical limit (4 version colors exist)."
     },
     {
       "id": "min_group",
@@ -290,9 +290,9 @@
         30
       ],
       "affects": "Tab 5 versions.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Practical limit; our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Practical limit; our choice."
     },
     {
       "id": "fallback_difficulty",
@@ -303,9 +303,9 @@
         5
       ],
       "affects": "Predictions for that assignment (always flagged to the teacher in tab 1).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Middle of the scale; favors neither end. The teacher is told to check it."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Middle of the scale; favors neither end. The teacher is told to check it."
     },
     {
       "id": "fallback_steps",
@@ -316,9 +316,9 @@
         5
       ],
       "affects": "Shown with the assignment (always flagged to the teacher in tab 1).",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Typical short multi-step problem; our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Typical short multi-step problem; our choice."
     },
     {
       "id": "reading_cut_1",
@@ -329,9 +329,9 @@
         20
       ],
       "affects": "Reading-load flag only. Never changes a prediction. Each class grade above or below 9 moves all four cut-offs by one grade.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our cut-offs; no published table turns text grade into a 1-5 load."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our cut-offs; no published table turns text grade into a 1-5 load."
     },
     {
       "id": "reading_cut_2",
@@ -342,9 +342,9 @@
         20
       ],
       "affects": "Reading-load flag only.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our cut-offs."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our cut-offs."
     },
     {
       "id": "reading_cut_3",
@@ -355,9 +355,9 @@
         20
       ],
       "affects": "Reading-load flag only.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our cut-offs."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our cut-offs."
     },
     {
       "id": "reading_cut_4",
@@ -368,9 +368,9 @@
         20
       ],
       "affects": "Reading-load flag only.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our cut-offs."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our cut-offs."
     },
     {
       "id": "reading_long_words",
@@ -381,9 +381,9 @@
         100000
       ],
       "affects": "Reading-load flag only.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our choice."
     },
     {
       "id": "reading_short_words",
@@ -394,9 +394,9 @@
         100000
       ],
       "affects": "Reading-load flag only.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "Our choice."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. Our choice."
     },
     {
       "id": "max_topics",
@@ -420,9 +420,9 @@
         5
       ],
       "affects": "Math predictions for taught topics: the starting point comes from KDD Cup 2010 Algebra I students' first tries during the unit, placed at this level; harder levels are lower by NAEP's difficulty gaps.",
-      "set_by": "Claude (default) - needs team review",
-      "date_set": "2026-12-17",
-      "reason": "KDD success is counted per STEP of a tutor problem, which is closest to a one- or two-step problem (level 2 in the math rubric). Level 3 would be more generous; level 1 more cautious."
+      "set_by": "Team PARALLEL (team review)",
+      "date_set": "2026-12-19",
+      "reason": "Agreed in team review. KDD success is counted per STEP of a tutor problem, which is closest to a one- or two-step problem (level 2 in the math rubric). Level 3 would be more generous; level 1 more cautious."
     }
   ],
   "not_numbers_but_still_assumptions": [
