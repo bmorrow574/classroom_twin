@@ -252,7 +252,7 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 
 | Layer | Technology |
 |---|---|
-| SI | Google Gemini (falls back between models when one is busy); Anthropic Claude as an automatic backup when every Gemini model is busy or rate-limited (needs `ANTHROPIC_API_KEY`) |
+| SI | Google Gemini (falls back to a second model when the first is busy) |
 | App | Streamlit |
 | Hosting | Render (Starter plan, 1 GB disk for saved work) |
 | Math checking | SymPy |
@@ -267,7 +267,8 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 ### Online (recommended)
 
 Render runs MIRROR from `render.yaml`. Passwords and the Gemini key are set in Render's settings
-(`APP_PASSWORD`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `MIRROR_DATA_DIR`), never in this repository. Every
+(`APP_PASSWORD`, `ADMIN_PASSWORD`, `GEMINI_API_KEY`, `MIRROR_DATA_DIR`, and optionally `GEMINI_MODEL` to choose
+the main Gemini model), never in this repository. Every
 `git push` updates the online app. **A new file must be added to git by name**, or the online app fails to start.
 
 ### On your own computer

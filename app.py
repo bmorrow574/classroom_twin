@@ -402,7 +402,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                                   "answers and any difference is flagged.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                   key=f"{key}_keyup")
         if up_key is not None and st.button("Use this answer key", key=f"{key}_keybtn", disabled=not ok):
-            UPLOAD_DIR.mkdir(exist_ok=True)
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             path = UPLOAD_DIR / f"key_{Path(up_key.name).name}"
             path.write_bytes(up_key.getvalue())
             try:
@@ -419,7 +419,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                                     "with them.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
                                     key=f"{key}_notesup")
         if up_notes is not None and st.button("Use these notes", key=f"{key}_notesbtn", disabled=not ok):
-            UPLOAD_DIR.mkdir(exist_ok=True)
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
             path = UPLOAD_DIR / f"notes_{Path(up_notes.name).name}"
             path.write_bytes(up_notes.getvalue())
             try:
@@ -896,7 +896,7 @@ with tab_upload:
     if up is not None and not ok_upload:
         st.caption("Tick the box under the red warning to read this assignment.")
     if up is not None and st.button("Read it", type="primary", disabled=not ok_upload) and hosting.demo_can_use_si(st):
-        UPLOAD_DIR.mkdir(exist_ok=True)
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         path = UPLOAD_DIR / Path(up.name).name
         path.write_bytes(up.getvalue())
         try:

@@ -42,6 +42,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -54,15 +55,23 @@ from assignments import FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 MODEL = "claude-sonnet-5-5"                 # used with an Anthropic key
-# Gemini models to try, newest first. If Google retires one, the next is used.
-# Order matters: the first model that answers is used for the rest of the session.
-# Dec 5, 2026 test with a new key: 3.6 and 3.5 answered at once; 3.8 timed out (504); 3.7 was busy (503);
-# 2.5 is no longer available to new projects.
-GEMINI_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash",
-                 "gemini-3.5-flash-lite"]
-RETRY_WAIT = [2, 5, 0]                       # seconds to wait before retrying a rate-limited model
-AI_TIMEOUT_S = 120                           # one AI request may take at most this long, then the next model is tried
-AI_TOTAL_S = 300                             # give up (with a message) after this long in total
+# Gemini: one main model and one backup. To change the main model without changing code, set GEMINI_MODEL (on Render:
+# Environment), for example  gemini-2.5-pro ; to change the backup too, list both:  gemini-2.5-pro, gemini-3.6-flash
+# Dec 29, 2026: the list used to have five names, but Google now sends 3.5-flash to 3.6-flash and 3.7-flash to
+# 3.8-flash, so "trying the next model" often meant asking the same busy model again.
+GEMINI_DEFAULTS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"]
+
+
+def _gemini_models(setting: str) -> list[str]:
+    """[main, backup] from the GEMINI_MODEL setting; the defaults fill whatever it leaves out."""
+    names = [m.strip().removeprefix("models/") for m in setting.replace(";", ",").split(",") if m.strip()]
+    return list(dict.fromkeys(names + GEMINI_DEFAULTS))[:2]
+
+
+GEMINI_MODELS = _gemini_models(os.environ.get("GEMINI_MODEL", ""))
+RETRY_WAIT = 5                               # seconds to wait before trying both models a second (last) time
+AI_TIMEOUT_S = 90                            # one AI request may take at most this long, then the other model is tried
+AI_TOTAL_S = 150                             # one SI call never takes longer than this in total, whatever happens
 LAST_MODEL = ""                              # the model that actually answered (recorded in the log)
 APPROVED_DIR = Path("assignments_approved")
 LOG_FILE = Path("reader_log.csv")
@@ -206,6 +215,31 @@ def _anthropic_caller(key: str):
     return ask_ai
 
 
+def _si_log(message: str) -> None:
+    """One line per SI call, shown in Render → Logs (search for [SI]). Never contains the key or a document."""
+    print(f"[SI] {message}", flush=True)
+
+
+def _within(seconds: float, func):
+    """Run func() but stop waiting after `seconds` (raises TimeoutError). Google's own time limit restarts every
+    time a little data arrives, so a stuck connection could otherwise keep a teacher waiting far longer."""
+    box = {}
+
+    def run():
+        try:
+            box["value"] = func()
+        except BaseException as e:                        # noqa: BLE001 — handed to the caller below
+            box["error"] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(seconds)
+    if t.is_alive():
+        raise TimeoutError
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 def _gemini_caller(key: str):
     try:
         from google import genai
@@ -229,38 +263,56 @@ def _gemini_caller(key: str):
     def ask_ai(content) -> str:
         global LAST_MODEL
         parts = to_parts(content)
-        # Try the model that worked last time first, then the others, newest first.
-        order = ([working["model"]] if working["model"] else []) + \
-                [m for m in GEMINI_MODELS if m != working["model"]]
-        problems = []
+        # Try the model that worked last time first, then the other one. If both fail, wait a moment and try both
+        # once more. The whole call stops at AI_TOTAL_S.
+        first = working["model"]
+        order = ([first] if first else []) + [m for m in GEMINI_MODELS if m != first]
+        problems, codes = [], []
         start = time.monotonic()
-        for model in order:
-            for attempt in range(3):                      # rate-limited models get two retries
-                if time.monotonic() - start > AI_TOTAL_S:
-                    raise ReaderError(f"Gemini did not answer within {AI_TOTAL_S // 60} minutes — please try again "
-                                      "later. Details: " + "; ".join(problems[-4:]))
+
+        def left() -> float:
+            return AI_TOTAL_S - (time.monotonic() - start)
+
+        for round_no in (1, 2):
+            if round_no == 2:
+                if not order or left() <= RETRY_WAIT + 5:
+                    break
+                time.sleep(RETRY_WAIT)
+            for model in list(order):
+                limit = min(AI_TIMEOUT_S, left())
+                if limit <= 1:
+                    break
+                t0 = time.monotonic()
                 try:
-                    reply = client.models.generate_content(model=model, contents=parts)
-                except errors.ClientError as e:
+                    reply = _within(limit, lambda: client.models.generate_content(model=model, contents=parts))
+                except errors.APIError as e:
                     code = getattr(e, "code", None)
+                    free = " — FREE-TIER limit: this key's project has no billing" \
+                        if code == 429 and re.search(r"free.?tier", str(e), re.I) else ""
+                    _si_log(f"{model} error {code} after {time.monotonic() - t0:.1f} s{free}")
+                    codes.append(code)
                     if code == 404:                       # model retired / not available to this key
                         problems.append(f"{model}: not available")
-                        break
-                    if code == 429:                       # too many requests right now
+                        order.remove(model)
+                    elif code == 429:                     # too many requests: the other model has its own limit
                         problems.append(f"{model}: rate limit")
-                        time.sleep(RETRY_WAIT[attempt])
-                        continue
-                    raise ReaderError(f"Gemini refused the key or request: {e}") from None
-                except errors.ServerError as e:           # 500/503/504: this model is busy → try the next model
-                    problems.append(f"{model}: busy ({getattr(e, 'code', '')})")
-                    break
-                except Exception as e:                    # timeout or network problem → try the next model
+                    elif code in (408, 499) or (code or 0) >= 500:      # busy
+                        problems.append(f"{model}: busy ({code})")
+                    else:
+                        raise ReaderError(f"Gemini refused the key or request: {e}") from None
+                    continue
+                except Exception as e:                    # timeout or network problem
+                    _si_log(f"{model} no answer after {time.monotonic() - t0:.1f} s ({type(e).__name__})")
+                    codes.append(None)
                     problems.append(f"{model}: no answer ({type(e).__name__})")
-                    break
+                    continue
+                _si_log(f"{model} answered in {time.monotonic() - t0:.1f} s")
                 working["model"] = LAST_MODEL = model
                 return reply.text or ""
-        raise ReaderError("Gemini is busy or unavailable right now — please try again in a few minutes. "
-                          "Details: " + "; ".join(problems[-4:]))
+        _si_log(f"gave up after {time.monotonic() - start:.0f} s: " + "; ".join(problems))
+        why = ("The SI has reached its use limit for now" if codes and all(c == 429 for c in codes)
+               else "The SI is busy or unavailable right now")
+        raise ReaderError(f"{why} — please try again in a few minutes. Details: " + "; ".join(problems[-4:]))
     return ask_ai
 
 
@@ -674,8 +726,14 @@ def parallel(funcs: list, labels: list[str] | None = None, report=None) -> list:
     is called back HERE, in the caller's thread, as each one finishes, so the page can show progress.
     An error in any of them is raised as soon as it happens; the others are abandoned, not waited for."""
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-    if len(funcs) <= 1 and report is None:
-        return [f() for f in funcs]
+    if len(funcs) <= 1 or MAX_PARALLEL == 1:
+        # One after another, with nothing left running: if one fails, the rest never start and use no SI allowance.
+        out = []
+        for i, f in enumerate(funcs):
+            out.append(f())
+            if report and labels:
+                report(labels[i])
+        return out
     pool = ThreadPoolExecutor(max_workers=max(1, min(len(funcs), MAX_PARALLEL)))
     try:
         futures = [pool.submit(f) for f in funcs]
