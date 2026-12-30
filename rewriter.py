@@ -90,14 +90,7 @@ def _clean_grid(g, default: dict) -> dict | None:
 GRAPH_WORDS = re.compile(r"\b(graph|plot|sketch|draw)\b", re.I)
 
 
-def fix_latex_escapes(raw: str) -> str:
-    """The AI should write \\frac in JSON, but sometimes writes \frac, which JSON reads as a form feed
-    plus 'rac'. Double a single backslash in front of any LaTeX command we know."""
-    known = set(mt.SYMBOLS) | mt.TEXT_CMDS | mt.FRAC_CMDS | {"sqrt", "textit", "emph"}
-    raw = re.sub(r"(?<!\\)\\([A-Za-z]+)",
-                 lambda m: ("\\\\" if m.group(1) in known else "\\") + m.group(1), raw)
-    # a backslash JSON can't read (\' \` \^ \~ ...) would break the whole reply: double it
-    return re.sub(r'(?<!\\)((?:\\\\)*)\\(?=[^"\\/bfnrtu])', lambda m: m.group(1) + "\\\\", raw)
+fix_latex_escapes = mt.fix_latex_escapes
 
 
 def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], answer_key: str | None = None,
@@ -123,8 +116,9 @@ def build_rewrite_prompt(original_text: str, subject: str, changes: list[str], a
     lang_rule = (f"\n- This is a {language} class. Keep {language} text in {language}, spelled correctly with every "
                  f"accent. Keep directions in the same language the original uses." if language else "")
     change_list = "\n".join(f"- {c}" for c in changes) or "- (no changes: keep the assignment as it is)"
-    key_part = (f"\nTEACHER'S ANSWER KEY FOR THE ORIGINAL (trust it; for every problem you keep, copy its answer "
-                f"into \"original_key_answer\"):\n<<<\n{answer_key}\n>>>\n" if answer_key else "")
+    key_part = (f"\nTEACHER'S ANSWER KEY FOR THE ORIGINAL (it may contain mistakes. For every problem you keep, copy what "
+                f"the key says into \"original_key_answer\", even if it is wrong. For \"answer\", work the problem out "
+                f"yourself; if your result differs from the key, give YOUR result):\n<<<\n{answer_key}\n>>>\n" if answer_key else "")
     notes_part = ("\nTHIS TEACHER'S PREFERENCES (from their past choices; follow them unless they conflict with "
                   "the changes):\n" + "\n".join(f"- {n}" for n in teacher_notes[-8:]) + "\n") if teacher_notes else ""
     lesson_part = (f"\nTEACHER'S NOTES FOR THIS LESSON (what the lesson covers and what the teacher wants; keep "
@@ -348,8 +342,11 @@ Reply with JSON only: {{"answers": [{{"id": "1", "answer": "..."}}]}}
 Give only the final answer for each problem, short (for example "x = 10", "3/2", "y = 2x - 6",
 "(5, 0) and (0, 2)", "undefined"). For multiple-choice problems give ONLY the letter (for example "B").
 For problems that ask for an explanation or a graph, give a one-sentence answer.
+Do the steps in "work" first (short, plain text), check the result by substituting it back, then give "answer".
+Write everything in plain text: no LaTeX, no backslashes, no dollar signs. If every number is a solution, answer
+"all real numbers"; if none is, answer "no solution".
 
-Reply with JSON only: {{"answers": [{{"id": "1", "answer": "..."}}]}}
+Reply with JSON only: {{"answers": [{{"id": "1", "work": "...", "answer": "..."}}]}}
 
 PROBLEMS
 <<<
@@ -357,18 +354,64 @@ PROBLEMS
 >>>"""
 
 
+def _id(x) -> str:
+    """'Problem 13(a)', '13 a.' and '13a' are the same problem."""
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"^\s*(problem|question|task|item)\b", "", str(x).lower()))
+
+
+def read_answers(reply: str, ids: list[str]) -> dict:
+    """The SI's answers by problem id, whichever way it laid out its JSON: {"answers": [...]}, {"answers": {"1": ...}},
+    a bare list, or {"1": "x = 5"}."""
+    raw = reader.parse_json(reply)
+    body = raw.get("answers", raw) if isinstance(raw, dict) else raw
+    if isinstance(body, dict) and "answer" in body and "id" in body:
+        body = [body]
+    pairs = []
+    if isinstance(body, dict):
+        pairs = [(k, v.get("answer", "") if isinstance(v, dict) else v) for k, v in body.items()]
+    elif isinstance(body, list):
+        pairs = [(x["id"], x.get("answer", "")) for x in body if isinstance(x, dict) and "id" in x]
+    by_id = {_id(i): i for i in ids}
+    return {by_id[_id(k)]: mt.to_plain(f"${v}$" if "\\" in str(v) and "$" not in str(v) else str(v)).strip()
+            for k, v in pairs if _id(k) in by_id and v is not None}
+
+
 def solve_three_times(rw: dict, ask_ai, n: int = N_SOLVES) -> list[dict]:
-    """n independent solutions: [{problem_id: answer}, ...]. Each call starts fresh."""
+    """n independent solutions: [{problem_id: answer}, ...]. Each call starts fresh. If a reply can't be read or
+    leaves out more than half the problems, that solution is asked for once more."""
     prompt = build_solve_prompt(rw)
+    ids = [p["id"] for p in _problems(rw)]
     out = []
     for _ in range(n):
-        reply = reader.parse_json(ask_ai([{"type": "text", "text": prompt}]))
-        ans = {}
-        for item in _as_list(reply.get("answers")) if isinstance(reply, dict) else []:
-            if isinstance(item, dict) and "id" in item:
-                ans[str(item["id"]).strip().rstrip(".")] = str(item.get("answer", ""))
+        ans: dict = {}
+        for _try in range(2):
+            got = read_answers(ask_ai([{"type": "text", "text": prompt}]), ids)
+            ans = max(ans, got, key=lambda d: sum(bool(v) for v in d.values()))
+            if sum(bool(v) for v in ans.values()) * 2 >= len(ids):
+                break
         out.append(ans)
     return out
+
+
+def _context(rw: dict, p: dict) -> str:
+    """The problem as students see it. Part (b) of a word problem is read together with part (a)."""
+    m = re.match(r"(\d+)\W?[a-zA-Z]\W?$", p["id"])
+    if not m:
+        return mt.to_plain(p["text"])
+    same = [q for q in _problems(rw) if re.match(rf"{m.group(1)}\W?[a-zA-Z]\W?$", q["id"])]
+    return "  ".join(mt.to_plain(q["text"]) for q in same)
+
+
+def correct_answers(rw: dict) -> None:
+    """Before checking: if the SI's answer to a printed equation is wrong and algebra gives exactly one solution, put
+    the right answer in the key and remember what it replaced. The teacher still sees it flagged."""
+    for p in _problems(rw):
+        text = _context(rw, p)
+        if mc.verify(p.get("check"), p["answer"], text)[0] != "fail" or not mc.printed_in(p.get("check"), text):
+            continue
+        right = mc.solution(p.get("check"))
+        if right and mc.verify(p.get("check"), right, text)[0] == "pass":
+            p["corrected_from"], p["answer"] = p["answer"], right
 
 
 # ---------------------------------------------------------------------------
@@ -468,7 +511,11 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
     for p in _problems(rw):
         pid, key = p["id"], p["answer"]
         reasons = []
-        prog, prog_detail = mc.verify(p.get("check"), key, mt.to_plain(p["text"]))
+        context = _context(rw, p) if w["algebra"] else mt.to_plain(p["text"])
+        prog, prog_detail = mc.verify(p.get("check"), key, context)
+        # Proof: the answer satisfies the very equation printed in the problem. The SI can't overrule that.
+        proven = prog == "pass" and mc.printed_in(p.get("check"), context)
+        notes = []
         if prog == "fail" and w["item"] != "problem" and (p.get("check") or {}).get("kind") == "value":
             # science, engineering: check the number and leave the units ("12 m/s") to the teacher
             m = re.match(r"\s*[-+]?\d+(?:\.\d+)?", key.replace(",", ""))
@@ -494,16 +541,21 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
             agreements = [mc.same_answer(key, a) for a in sol]
             if w["item"] != "problem":                    # science, engineering: "12 m/s" and "12" agree
                 agreements = [True if x is False and _same_number(key, a) else x for x, a in zip(agreements, sol)]
+        agreements = [None if not a.strip() else x for x, a in zip(agreements, sol)]    # a blank isn't a "no"
         missing = 0 if drawn else sum(not a.strip() for a in sol)
         sname = "SI solutions" if w["item"] == "problem" else "SI answers"
         disagree = sum(x is False for x in agreements)
-        open_ended = all(x is None for x in agreements) and prog == "n/a"
+        agree = sum(x is True for x in agreements)
+        open_ended = all(x is None for x in agreements) and prog == "n/a" and missing < len(sol)
         if not key.strip():
             reasons.append("No answer in the key")
-        if missing:
-            reasons.append(f"{missing} of {len(sol)} {sname} gave no answer")
+        if p.get("corrected_from") and mc.same_answer(key, p["corrected_from"]) is not True:
+            reasons.append(f"The SI wrote {p['corrected_from']}; solving it gives {key}, so MIRROR put {key} in the key")
+        if missing:             # one blank is a note; a flag only if nothing else backs the answer
+            (notes if proven or (agree and not disagree) else reasons).append(
+                f"{missing} of {len(sol)} {sname} gave no answer")
         if disagree:
-            reasons.append(f"{disagree} of {len(sol)} independent {sname} disagree with the key")
+            (notes if proven else reasons).append(f"{disagree} of {len(sol)} independent {sname} disagree with the key")
         if p.get("original_key_answer") and (
                 (key_letter and mc_letter(p["original_key_answer"], p["text"]) not in (None, key_letter.group(1).upper()))
                 or (not key_letter and mc.same_answer(key, p["original_key_answer"]) is False)):
@@ -514,8 +566,11 @@ def check_all(rw: dict, solves: list[dict]) -> list[dict]:
         if status == "teacher":
             reasons.append("Graph: students draw the answer; please check the problem and the key" if drawn
                            else f"Open-ended: the program cannot check this {w['item']}; please read it")
+        if status == "ok" and notes:
+            notes = ["Algebra confirms the answer; " + "; ".join(notes)] if proven else notes
         rows.append(dict(id=pid, text=mt.to_plain(p["text"]), answer=key, solves=sol, program=prog,
-                         program_detail=prog_detail, status=status, reasons=reasons))
+                         program_detail=prog_detail, status=status, reasons=reasons + notes, agree=agree,
+                         proven=proven))
     return rows
 
 
@@ -541,7 +596,8 @@ def spelling_issues(rw: dict, original_text: str, language: str = "") -> tuple[l
                      for sec in rw.get("sections", []) for p in sec.get("problems", [])])
     words = re.findall(r"(?<![\w$\\])([a-zà-ÿ][^\W\d_]{2,})(?![\w])", " ".join(v for k, v in mt.split_math(text)
                                                                           if k == "text"))
-    bad = sorted({w for w in words if w not in seen and all(c.unknown([w]) for c in checkers)})
+    parts = {"multi", "non", "pre", "sub", "semi", "anti", "mid", "co", "re"}      # "multi-step"
+    bad = sorted({w for w in words if w not in seen and w not in parts and all(c.unknown([w]) for c in checkers)})
     return bad[:25], ""
 
 
@@ -551,6 +607,8 @@ def check_rewrite(original_text, subject, changes, ask_ai, answer_key=None, teac
     rw = rewrite(original_text, subject, changes, ask_ai, answer_key, teacher_notes, version_note, grade, language,
                  lesson_notes)
     rw["spelling"], rw["spelling_note"] = spelling_issues(rw, original_text, language)
+    if subjects.words(rw["subject"])["algebra"]:
+        correct_answers(rw)
     solves = solve_three_times(rw, ask_ai)
     checks = check_all(rw, solves)
     counts = {k: sum(c["status"] == k for c in checks) for k in ("ok", "flag", "teacher")}
@@ -705,8 +763,11 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
         r = t.add_row().cells
         r[0].text = c["id"]
         rich(r[1].paragraphs[0], mt.answer_latex(c["answer"]))
-        r[2].text = status_words[c["status"]] + ("" if c["program"] == "n/a" or c["status"] != "ok"
-                                                 else f" ({c['program_detail']})")
+        word = status_words[c["status"]]
+        if c["status"] == "ok" and w["algebra"] and (c["agree"] < len(c["solves"]) or c["program"] != "pass"):
+            word = f"Agreed: {c['agree']} of {len(c['solves'])} SI solutions" + (
+                " + program" if c["program"] == "pass" else "")
+        r[2].text = word + ("" if c["program"] == "n/a" or c["status"] != "ok" else f" ({c['program_detail']})")
         if c["status"] == "flag":
             r[2].text += ": " + "; ".join(c["reasons"])
             for run in r[2].paragraphs[0].runs:

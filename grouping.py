@@ -29,13 +29,11 @@ should decide whether to use versions at all.
 
 from __future__ import annotations
 
-import random
-
 import pandas as pd
 
 import calibration as cal
 import recommender
-from assignments import Assignment, _jittered, predict_class, predict_student
+from assignments import Assignment, predict_class
 from students import Student
 
 # The team's values in assumptions.json:
@@ -83,9 +81,15 @@ def best_split(values: list[float], k: int, min_size: int) -> list[int] | None:
     return sorted(starts)
 
 
-def _class_score(students, version_of: dict, goal: str, w=cal.MODEL_WEIGHTS) -> float:
-    gains = [predict_student(s, version_of[s.student_id], w).expected_gain for s in students]
-    return recommender.goal_score(gains, goal)
+def _class_score(groups: list[list[Student]], versions: list[Assignment], goal: str, gains: recommender.Gains,
+                 w=cal.MODEL_WEIGHTS) -> float:
+    """The whole class's result when each group gets its own version."""
+    by_id = {s.student_id: x for g, v in zip(groups, versions) for s, x in zip(g, gains(g, v, w))}
+    return recommender.goal_score([by_id[i] for i in _class_order(groups)], goal)
+
+
+def _class_order(groups) -> list[str]:
+    return sorted(s.student_id for g in groups for s in g)
 
 
 def _share(students, test) -> float:
@@ -131,11 +135,12 @@ def propose_versions(students: list[Student], a: Assignment, goal: str = "averag
     base = predict_class(students, a, with_range=False)
     success = dict(zip(base["student_id"], base["pct_correct"]))
     ordered = sorted(students, key=lambda s: success[s.student_id])
-    base_score = recommender.goal_score([predict_student(s, a).expected_gain for s in students], goal)
-    rng = random.Random(recommender.ROBUST_SEED)
-    draws = [_jittered(rng) for _ in range(recommender.ROBUST_DRAWS)]
+    gains = recommender.Gains()                             # shared by every search below, so nothing is computed twice
+    draws = recommender.make_draws()
+    base_score = recommender.goal_score(gains(students, a), goal)
+    base_draws = [recommender.goal_score(gains(students, a, w), goal) for w in draws]
 
-    whole = recommender.recommend(students, a, goal)        # the one-version suggestion (tab 4)
+    whole = recommender.recommend(students, a, goal, draws, gains)        # the one-version suggestion (tab 4)
     whole_best, whole_plan = whole["best"], whole["plan"] or []
     options = {}
     for k in range(1, max_versions + 1):
@@ -148,12 +153,12 @@ def propose_versions(students: list[Student], a: Assignment, goal: str = "averag
         version_of = {}
         for (color, hexcode), g in zip(VERSION_COLORS, groups):
             g_goal = "average" if goal == "lowest5" else goal     # "lowest 5" is a whole-class goal
-            rec = recommender.recommend(g, a, g_goal)
+            rec = recommender.recommend(g, a, g_goal, draws, gains)
             best = rec["best"] or a
             # A group never gets a version predicted to do worse for it than the whole-class suggestion.
             if whole_best is not None and k > 1:
-                mine = recommender.goal_score([predict_student(s, best).expected_gain for s in g], g_goal)
-                theirs = recommender.goal_score([predict_student(s, whole_best).expected_gain for s in g], g_goal)
+                mine = recommender.goal_score(gains(g, best), g_goal)
+                theirs = recommender.goal_score(gains(g, whole_best), g_goal)
                 if theirs > mine:
                     rec = dict(rec, plan=whole_plan)
                     best = whole_best
@@ -163,10 +168,9 @@ def propose_versions(students: list[Student], a: Assignment, goal: str = "averag
                                  success_low=min(success[s.student_id] for s in g),
                                  success_high=max(success[s.student_id] for s in g),
                                  plan=rec["plan"] or [], assignment=best, rec=rec))
-        score = _class_score(students, version_of, goal)
-        wins = sum(_class_score(students, version_of, goal, w) >
-                   recommender.goal_score([predict_student(s, a, w).expected_gain for s in students], goal)
-                   for w in draws) / len(draws)
+        given = [v["assignment"] for v in versions]
+        score = _class_score(groups, given, goal, gains)
+        wins = sum(_class_score(groups, given, goal, gains, w) > b for w, b in zip(draws, base_draws)) / len(draws)
         options[k] = dict(k=k, versions=versions, groups=groups, score=score,
                           improvement=score - base_score, holds_up=wins,
                           fairness=fairness_table(students, groups),

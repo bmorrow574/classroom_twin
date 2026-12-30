@@ -14,6 +14,7 @@ If you change a number, rerun:  python3 main.py   and   python3 validate.py
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -239,6 +240,13 @@ def _kdd(key: str, default: float) -> float:
 
 
 def during_unit_success(skills: list[str]) -> float:
+    """See _during_unit_success. Remembered per set of skills: the version search asks for it over a million times,
+    and reopening the file each time made "Suggest versions" take minutes on the online app."""
+    return _during_unit_success(tuple(skills))
+
+
+@lru_cache(maxsize=None)
+def _during_unit_success(skills: tuple) -> float:
     """Share of first tries that were right DURING the unit (tries 1-3), averaged over the assignment's skills.
     Fitted by MIRROR from KDD Cup 2010 Algebra I tutor logs (data/kdd_fit.json, "early_success"). Skills not in
     the data use the average over all fitted skills."""

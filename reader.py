@@ -44,9 +44,11 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 import calibration as cal
+import mathtext as mt
 import subjects
 from assignments import FEEDBACK, ITEM_TYPES, SUBJECTS, Assignment
 
@@ -70,6 +72,8 @@ def _gemini_models(setting: str) -> list[str]:
 
 GEMINI_MODELS = _gemini_models(os.environ.get("GEMINI_MODEL", ""))
 RETRY_WAIT = 5                               # seconds to wait before trying both models a second (last) time
+QUICK_BUSY_S = 20                            # "busy" within this many seconds: a short wait and one more try is worth it
+BUSY_WAIT_S = 3                              # that short wait, before turning to the slower backup
 AI_TIMEOUT_S = 90                            # one AI request may take at most this long, then the other model is tried
 AI_TOTAL_S = 150                             # one SI call never takes longer than this in total, whatever happens
 LAST_MODEL = ""                              # the model that actually answered (recorded in the log)
@@ -263,11 +267,12 @@ def _gemini_caller(key: str):
     def ask_ai(content) -> str:
         global LAST_MODEL
         parts = to_parts(content)
-        # Try the model that worked last time first, then the other one. If both fail, wait a moment and try both
-        # once more. The whole call stops at AI_TOTAL_S.
-        first = working["model"]
-        order = ([first] if first else []) + [m for m in GEMINI_MODELS if m != first]
+        # The main model first. If it is briefly busy, wait a moment and try it once more; then the backup. If both
+        # fail, wait and try both once more. The whole call stops at AI_TOTAL_S.
+        first = working["model"] or GEMINI_MODELS[0]
+        order = [first] + [m for m in GEMINI_MODELS if m != first]
         problems, codes = [], []
+        failed_slowly = False                        # the first model hung, hit its limit or doesn't exist
         start = time.monotonic()
 
         def left() -> float:
@@ -278,7 +283,10 @@ def _gemini_caller(key: str):
                 if not order or left() <= RETRY_WAIT + 5:
                     break
                 time.sleep(RETRY_WAIT)
-            for model in list(order):
+            queue = list(order)
+            retried = round_no == 2
+            while queue:
+                model = queue.pop(0)
                 limit = min(AI_TIMEOUT_S, left())
                 if limit <= 1:
                     break
@@ -286,10 +294,10 @@ def _gemini_caller(key: str):
                 try:
                     reply = _within(limit, lambda: client.models.generate_content(model=model, contents=parts))
                 except errors.APIError as e:
-                    code = getattr(e, "code", None)
+                    code, took = getattr(e, "code", None), time.monotonic() - t0
                     free = " — FREE-TIER limit: this key's project has no billing" \
                         if code == 429 and re.search(r"free.?tier", str(e), re.I) else ""
-                    _si_log(f"{model} error {code} after {time.monotonic() - t0:.1f} s{free}")
+                    _si_log(f"{model} error {code} after {took:.1f} s{free}")
                     codes.append(code)
                     if code == 404:                       # model retired / not available to this key
                         problems.append(f"{model}: not available")
@@ -298,16 +306,28 @@ def _gemini_caller(key: str):
                         problems.append(f"{model}: rate limit")
                     elif code in (408, 499) or (code or 0) >= 500:      # busy
                         problems.append(f"{model}: busy ({code})")
+                        if model == first and took < QUICK_BUSY_S:
+                            if not retried and left() > BUSY_WAIT_S + 5:
+                                retried = True
+                                time.sleep(BUSY_WAIT_S)
+                                queue.insert(0, model)
+                            continue
                     else:
                         raise ReaderError(f"Gemini refused the key or request: {e}") from None
+                    failed_slowly = failed_slowly or model == first
                     continue
                 except Exception as e:                    # timeout or network problem
                     _si_log(f"{model} no answer after {time.monotonic() - t0:.1f} s ({type(e).__name__})")
                     codes.append(None)
                     problems.append(f"{model}: no answer ({type(e).__name__})")
+                    failed_slowly = failed_slowly or model == first
                     continue
                 _si_log(f"{model} answered in {time.monotonic() - t0:.1f} s")
-                working["model"] = LAST_MODEL = model
+                LAST_MODEL = model
+                # Next request: start with the same first model again if it was only briefly busy; start with this
+                # one if the first model hung or hit its limit (it would waste the teacher's time again).
+                if model != first and failed_slowly:
+                    working["model"] = model
                 return reply.text or ""
         _si_log(f"gave up after {time.monotonic() - start:.0f} s: " + "; ".join(problems))
         why = ("The SI has reached its use limit for now" if codes and all(c == 429 for c in codes)
@@ -331,10 +351,19 @@ _DECORATIVE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uE000
 _BOXES = re.compile("[\u2610\u2611\u2612\u25A1\u25A2]")          # ☐ ☑ ☒ □ ▢ — answer boxes, kept as [ ]
 
 
+# Letters from the math fonts Word uses in equations (𝑥, 𝐱, 𝑦 ...). They look like x and y but are different characters,
+# so the SI's quote "3x + 5 = 20" was not "found" in a page that says "3𝑥 + 5 = 20" (fixed Dec 30, 2026).
+_MATH_FONT = re.compile("[\U0001D400-\U0001D7FF\u210E]")
+
+
+def plain_letters(text: str) -> str:
+    return _MATH_FONT.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
+
+
 def strip_decorative(text: str) -> str:
     """Remove emoji and decorative symbols so the SI doesn't treat them as part of the task.
     Answer boxes (☐) become [ ]; everything else in the text is kept exactly."""
-    text = _BOXES.sub("[ ]", text)
+    text = _BOXES.sub("[ ]", plain_letters(text))
     text = _DECORATIVE.sub("", text)
     return re.sub(r"[ \t]{2,}", " ", text)
 
@@ -572,7 +601,7 @@ item_type: "mc" if the problems are multiple choice, otherwise "open".""")
 
 
 def _norm(s: str) -> str:
-    s = s.lower()
+    s = plain_letters(s).lower()
     for a, b in (("‘", "'"), ("’", "'"), ("“", '"'), ("”", '"'),
                  ("–", "-"), ("—", "-"), ("−", "-"), (" ", " ")):
         s = s.replace(a, b)
@@ -584,14 +613,24 @@ def quote_found(quote: str, text: str) -> bool:
     return len(q) >= 3 and q in _norm(text)
 
 
-def parse_json(reply: str) -> dict:
+def parse_json(reply: str):
+    """The JSON in an SI reply. A reply with math codes such as \\in or \\mathbb{R} isn't valid JSON as written; it used to
+    be thrown away whole, every answer in it included (fixed Dec 30, 2026)."""
     start, end = reply.find("{"), reply.rfind("}")
     if start < 0 or end < 0:
         return {}
-    try:
-        return json.loads(reply[start:end + 1])
-    except json.JSONDecodeError:
-        return {}
+    first = reply.find("[")
+    spans = [(start, end)] if not 0 <= first < start else [(first, reply.rfind("]")), (start, end)]
+    for a, b in spans:
+        asis, repaired = reply[a:b + 1], mt.fix_latex_escapes(reply[a:b + 1])
+        # JSON would read \frac or \times (one backslash) as a control character plus "rac": repair those first
+        coded = re.search(r"(?<!\\)\\(?:[dt]?frac|times|theta|text|tau|beta|right|rho|neq?|nu)(?![A-Za-z])", asis)
+        for text in ((repaired, asis) if coded else (asis, repaired)):
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                continue
+    return {}
 
 
 def _coerce(setting: str, value):
@@ -1181,6 +1220,102 @@ def keep_skills(cmp: dict | None, skills: list[str]) -> dict | None:
     if cmp:
         cmp["skills_in_notes"] = {k: v for k, v in cmp.get("skills_in_notes", {}).items() if k in skills}
     return cmp
+
+
+def _mathy(s: str) -> bool:
+    return len(s) <= 40 and not re.search(r"[A-Za-z]{2,}", s) and re.search(r"[0-9a-z]", s) is not None
+
+
+def lost_fractions(text: str) -> list[tuple[str, int, int]]:
+    """[(problem number, first line, last line + 1)] where a PDF's text probably lost a stacked fraction. The typed text
+    of a fraction comes out as separate short lines, for example "12." / "x + 3" / "2 + 4 = 10"."""
+    lines = text.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        m = re.match(r"\s*(\d{1,2})[.)]\s*(.*)$", line)
+        if not m or (m.group(2).strip() and not _mathy(m.group(2).strip())):
+            continue
+        j, parts = i + 1, [m.group(2).strip()] if m.group(2).strip() else []
+        while j < len(lines) and len(parts) < 7 and not re.match(r"\s*\d{1,2}[.)](?!\d)", lines[j]):
+            s = lines[j].strip()
+            if s and not _mathy(s):
+                break
+            if s:
+                parts.append(s)
+            j += 1
+        # 2-6 short pieces; more is a graph's axis numbers. Without any digit piece it isn't a fraction.
+        if 2 <= len(parts) <= 6 and any(re.match(r"\d", x) for x in parts[1:]):
+            out.append((m.group(1), i, j))
+    return out
+
+
+FRACTION_PROMPT = """The typed text of this page lost its stacked fractions. Look at the picture and copy ONLY the math of these
+problems exactly as printed: {labels}. Write each on one line in plain text, with every stacked fraction as
+(top)/(bottom), for example (x - 1)/3 + 2 = 8 or y = (2/3)x - 5. Don't solve, simplify or correct anything.
+Reply with JSON only: {{"problems": [{{"id": "1", "math": "..."}}]}}"""
+
+
+def _same_symbols(a: str, b: str) -> bool:
+    """The same letters, digits and signs, in any order; only parentheses, slashes and spaces may differ."""
+    f = lambda s: sorted(re.sub(r"[\s()/{}]|\[|\]", "", _norm(s)))
+    return f(a) == f(b)
+
+
+def _tops_match(new: str, pieces: list[str]) -> bool:
+    """Every fraction's top must be a whole line of the PDF's text ("x + 3"), so the bar can't end up under only part
+    of it: x + 3/2 is refused when the page shows (x + 3)/2."""
+    f = lambda t: re.sub(r"[\s()]", "", _norm(t))
+    tops = re.findall(r"(\([^()]*\)|[\w.]+)\s*/", new)
+    return bool(tops) and all(f(t) in {f(x) for x in pieces} for t in tops)
+
+
+def restore_fractions(path: Path, text: str, ask_ai) -> tuple[str, list[str]]:
+    """Reads lost fractions from the picture of the page (one SI call, only when some seem lost). A line is replaced only
+    if it has exactly the letters, digits and signs the PDF's own text has, so the SI can add the fraction bar but can't
+    change the problem. Returns (text, flags for the teacher)."""
+    lost = lost_fractions(text)
+    if not lost:
+        return text, []
+    labels = [n for n, _, _ in lost]
+    fixed = {}
+    try:
+        blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                               "data": base64.b64encode(b).decode()}} for b in page_images(path)]
+        raw = parse_json(ask_ai(blocks + [{"type": "text", "text": FRACTION_PROMPT.format(labels=", ".join(labels))}]))
+        items = raw.get("problems") if isinstance(raw, dict) else raw
+        fixed = {str(x.get("id", "")).strip().rstrip(".)"): " ".join(str(x.get("math", "")).split())
+                 for x in items or [] if isinstance(x, dict)}
+    except Exception as e:                      # noqa: BLE001 — the reading goes on with the text as it is
+        _si_log(f"stacked fractions not read ({type(e).__name__})")
+    lines, flags = text.splitlines(), []
+    for n, i, j in reversed(lost):
+        pieces = [re.sub(r"^\s*\d{1,2}[.)]", "", lines[i]).strip()] + [x.strip() for x in lines[i + 1:j]]
+        pieces = [x for x in pieces if x]
+        old = " / ".join(pieces)
+        new = re.sub(rf"^\s*{n}[.)]\s*", "", plain_letters(mt.to_plain(fixed.get(n, "")))).strip()
+        if new and labels.count(n) == 1 and _same_symbols(old, new) and _tops_match(new, pieces):
+            lines[i:j] = [f"{n}. {new}"]
+        elif re.search(r"=", old):
+            flags.insert(0, f"Problem {n} may have a stacked fraction that the PDF's text lost: it came through as "
+                            f"“{mt.pretty(old)}”. The SI may misread it, so check that problem, or upload a "
+                            "screenshot of the page instead.")
+    return "\n".join(lines), flags
+
+
+def key_check_flags(rows: list[dict]) -> list[str]:
+    """Plain-language flags from math_check.check_teacher_key."""
+    f = []
+    wrong, right = [r for r in rows if r["status"] == "differs"], [r for r in rows if r["status"] == "match"]
+    if len(wrong) >= 4 and len(wrong) > len(right):        # more likely a mix-up than a key full of mistakes
+        return [f"{len(wrong)} answers don't match MIRROR's own solutions (problems "
+                + ", ".join(r["label"] for r in wrong) + "). The key may belong to another assignment, or its "
+                "handwriting or layout was misread. The table below shows each one."]
+    for r in wrong:
+        say = " and ".join(r["found"])
+        f.append(f"Problem {r['label']} ({mt.pretty(r['equation'])}): your key says {mt.pretty(say)}"
+                 + (", two different answers" if len(r["found"]) > 1 else "")
+                 + f". Solving it gives {mt.pretty(r['solution'])}.")
+    return f
 
 
 def compare_flags(cmp: dict | None, assignment_vocab: int | None = None) -> list[str]:

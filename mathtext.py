@@ -33,7 +33,7 @@ SYMBOLS = {
     ",": " ", ";": " ", ":": " ", "!": "", " ": " ", "quad": "  ", "qquad": "    ", "left": "", "right": "",
     "lt": "<", "gt": ">", "#": "#", "&": "&",
 }
-TEXT_CMDS = {"text", "mathrm", "textrm", "mathbf", "textbf", "operatorname", "mbox", "unit"}
+TEXT_CMDS = {"text", "mathbb", "mathrm", "textrm", "mathbf", "textbf", "operatorname", "mbox", "unit"}
 FRAC_CMDS = {"frac", "dfrac", "tfrac"}
 UNICODE_FIX = {"-": "−", "*": "·"}
 
@@ -200,7 +200,7 @@ def plain_math(latex: str) -> str:
                    lambda m: f"({m.group(1)}/{m.group(2)})" if re.fullmatch(r"[\w.]+", m.group(1)) and
                    re.fullmatch(r"[\w.]+", m.group(2)) else f"({m.group(1)})/({m.group(2)})", s)
     s = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", s)
-    s = re.sub(r"\\(?:text|mathrm|textrm|mathbf|operatorname|mbox|unit)(?=\{)", "", s)
+    s = re.sub(r"\\(?:text|mathbb|mathrm|textrm|mathbf|operatorname|mbox|unit)(?=\{)", "", s)
     s = re.sub(r"\\sqrt\[([^\]]*)\]", r"root \1 of ", s)
     s = re.sub(r"\\([,;:! ])", " ", s)
     s = re.sub(r"\\([A-Za-z]+)", lambda m: SYMBOLS.get(m.group(1), m.group(1)), s)
@@ -211,6 +211,29 @@ def plain_math(latex: str) -> str:
 def to_plain(text: str) -> str:
     """A whole sentence with $...$ math → plain text."""
     return "".join(v if k == "text" else plain_math(v) for k, v in split_math(text))
+
+
+def fix_latex_escapes(raw: str) -> str:
+    """The AI should write \\frac in JSON, but sometimes writes \frac, which JSON reads as a form feed
+    plus 'rac'. Double a single backslash in front of any LaTeX command we know."""
+    known = set(SYMBOLS) | TEXT_CMDS | FRAC_CMDS | {"sqrt", "textit", "emph"}
+    raw = re.sub(r"(?<!\\)\\([A-Za-z]+)",
+                 lambda m: ("\\\\" if m.group(1) in known else "\\") + m.group(1), raw)
+    # a backslash JSON can't read (\' \` \^ \~ ...) would break the whole reply: double it
+    return re.sub(r'(?<!\\)((?:\\\\)*)\\(?=[^"\\/bfnrtu])', lambda m: m.group(1) + "\\\\", raw)
+
+
+_SUPER = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+
+def pretty(text: str) -> str:
+    """Typed math the way it is printed: 2^3 → 2³, 2 x 3 → 2 × 3, x - 4 → x − 4, 3*x → 3·x. For showing only: the SI
+    and the algebra checks still get the typed form."""
+    s = re.sub(r"\^\{?(-?\d+)\}?", lambda m: m.group(1).translate(_SUPER), str(text))
+    s = re.sub(r"(?<=\d) x (?=\d)", " × ", s)
+    s = re.sub(r"(?<=[\w)])\s?\*\s?(?=[\w(])", "·", s)
+    s = re.sub(r"(?<=[\w)] )-(?= [\w(])", lambda m: "−", s) if re.search(r"\d|=", s) else s
+    return re.sub(r"(?<![\w)])-(?=\d|[a-z]\b|\()", "−", s)
 
 
 def answer_latex(answer: str) -> str:

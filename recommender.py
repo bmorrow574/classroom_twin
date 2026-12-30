@@ -229,13 +229,35 @@ def reason(c: Change, students: list[Student], a: Assignment, before: pd.DataFra
 # 3. Search and robustness check
 # ---------------------------------------------------------------------------
 
-def _gains(students, a, w=cal.MODEL_WEIGHTS) -> list[float]:
-    return [predict_student(s, a, w).expected_gain for s in students]
+class Gains:
+    """Predicted points from the 80% target, remembered so no student/assignment/re-test is computed twice in one
+    search (the same numbers as calling predict_student each time). Make a new one for every search."""
+
+    def __init__(self):
+        self.memo: dict = {}
+
+    def __call__(self, students, a, w=cal.MODEL_WEIGHTS) -> list[float]:
+        # the name is a label only: "HW" and "HW (suggested)" with the same settings predict the same
+        ka = tuple(tuple(v) if isinstance(v, list) else v for k, v in vars(a).items() if k != "name")
+        seen = self.memo.setdefault((ka, id(w)), {})
+        out = []
+        for s in students:
+            g = seen.get(s.student_id)
+            if g is None:
+                g = seen[s.student_id] = predict_student(s, a, w).expected_gain
+            out.append(g)
+        return out
 
 
-def _robustness(students, base: Assignment, new: Assignment, goal: str, draws) -> float:
+def make_draws() -> list[dict]:
+    """The 200 re-tests: every sourced value drawn from its published range, always the same draws."""
+    rng = random.Random(ROBUST_SEED)
+    return [_jittered(rng) for _ in range(ROBUST_DRAWS)]
+
+
+def _robustness(students, base: Assignment, new: Assignment, goal: str, draws, gains: Gains) -> float:
     """Share of the re-tests (sourced values drawn from their ranges) in which `new` beats `base`."""
-    wins = sum(goal_score(_gains(students, new, w), goal) > goal_score(_gains(students, base, w), goal)
+    wins = sum(goal_score(gains(students, new, w), goal) > goal_score(gains(students, base, w), goal)
                for w in draws)
     return wins / len(draws)
 
@@ -254,8 +276,10 @@ def _group_gaps(students, a) -> dict:
     return out
 
 
-def recommend(students: list[Student], a: Assignment, goal: str = "average") -> dict:
-    """Returns a dict with:
+def recommend(students: list[Student], a: Assignment, goal: str = "average", draws: list[dict] | None = None,
+              gains: Gains | None = None) -> dict:
+    """draws, gains: given by grouping.py so a version search shares its work; leave them out otherwise.
+    Returns a dict with:
        plan        — the best combination of up to MAX_CHANGES changes (or None)
        singles     — table: every single change on its own, best first
        best        — the suggested Assignment (or None)
@@ -264,19 +288,19 @@ def recommend(students: list[Student], a: Assignment, goal: str = "average") -> 
     from assignments import predict_class          # local import keeps this file light
     if goal not in GOALS:
         raise ValueError(f"goal must be one of {list(GOALS)}")
-    rng = random.Random(ROBUST_SEED)
-    draws = [_jittered(rng) for _ in range(ROBUST_DRAWS)]
+    draws = make_draws() if draws is None else draws
+    gains = Gains() if gains is None else gains
     before = predict_class(students, a, with_range=False)
-    base_score = goal_score(_gains(students, a), goal)
+    base_score = goal_score(gains(students, a), goal)
     options = possible_changes(students, a)
 
     # --- every single change on its own ---
     single_rows = []
     for c in options:
         new = apply_changes(a, [c])
-        score = goal_score(_gains(students, new), goal)
+        score = goal_score(gains(students, new), goal)
         single_rows.append(dict(change=c.label, setting=c.setting, improvement=score - base_score,
-                                holds_up=_robustness(students, a, new, goal, draws),
+                                holds_up=_robustness(students, a, new, goal, draws, gains),
                                 why=reason(c, students, a, before)))
     singles = pd.DataFrame(single_rows, columns=["change", "setting", "improvement", "holds_up", "why"])
     if len(singles):
@@ -288,7 +312,7 @@ def recommend(students: list[Student], a: Assignment, goal: str = "average") -> 
         for combo in combinations(options, k):
             if not _compatible(combo):
                 continue
-            score = goal_score(_gains(students, apply_changes(a, list(combo))), goal)
+            score = goal_score(gains(students, apply_changes(a, list(combo))), goal)
             if score - base_score > 1e-9 and (k not in best_by_size or score > best_by_size[k][1]):
                 best_by_size[k] = (list(combo), score)
 
@@ -299,7 +323,7 @@ def recommend(students: list[Student], a: Assignment, goal: str = "average") -> 
         combo, score = best_by_size[k]
         if plan is not None and (score - base_score) < (plan_score - base_score) * (1 + WORTH_ADDING):
             continue
-        robust = _robustness(students, a, apply_changes(a, combo), goal, draws)
+        robust = _robustness(students, a, apply_changes(a, combo), goal, draws, gains)
         if robust >= HOLDS_UP or plan is None:
             plan, plan_score, plan_robust = combo, score, robust
 

@@ -163,6 +163,30 @@ def setup_done(profile: dict) -> int:
     return len(profile["setup"])
 
 
+def topic_key(topic: str) -> str:
+    """'Solving Two-Step linear equations.' and 'solving two step linear equations' are the same topic."""
+    return " ".join("".join(c if c.isalnum() else " " for c in topic.lower()).split())
+
+
+def unique_topics(topics: list[str]) -> list[str]:
+    """One spelling per topic (the hyphenated, lower-case one if there is a choice), in alphabetical order."""
+    best: dict[str, str] = {}
+    for t in topics:
+        k = topic_key(t)
+        if k and (k not in best or (-t.count("-"), sum(map(str.isupper, t))) <
+                  (-best[k].count("-"), sum(map(str.isupper, best[k])))):
+            best[k] = t
+    return sorted(best.values(), key=str.lower)
+
+
+def remove_topics(teacher: str, topics: list[str]) -> None:
+    """Take topics (every spelling of them) off the teacher's "Already taught" list. Saved assignments keep theirs."""
+    prof, gone = load(teacher), {topic_key(t) for t in topics}
+    prof["prior_topics"] = [t for t in prof.get("prior_topics", []) if topic_key(t) not in gone]
+    prof["prior_durations"] = {t: d for t, d in prof.get("prior_durations", {}).items() if topic_key(t) not in gone}
+    save(prof)
+
+
 def bank_topics(profile: dict, topics: list[str], assignment: str) -> None:
     """Topics the teacher CONFIRMED for an assignment (new Dec 17). They are added to the teacher's
     'Already taught' choices and kept in a topic bank with the assignment and date. Nothing the SI
@@ -174,4 +198,5 @@ def bank_topics(profile: dict, topics: list[str], assignment: str) -> None:
         if t and not any(b["topic"].lower() == t.lower() and b["assignment"] == assignment for b in bank):
             bank.append({"topic": t, "assignment": assignment, "confirmed_on": today})
     known = profile.get("prior_topics", [])
-    profile["prior_topics"] = sorted({*known, *(t.strip() for t in topics if t.strip())}, key=str.lower)
+    have = {topic_key(t) for t in known}                 # keep the spelling the teacher already has
+    profile["prior_topics"] = unique_topics([*known, *(t.strip() for t in topics if topic_key(t) not in have)])

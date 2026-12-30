@@ -42,6 +42,7 @@ hosting.use_data_dir()          # online only: work inside the storage-disk fold
 import calibration as cal       # noqa: E402  (after use_data_dir on purpose)
 import grouping
 import main as samples
+import math_check as mc
 import mathtext as mt
 import naep_rate
 import reader
@@ -69,7 +70,7 @@ def seating_chart_path() -> Path:
 
 
 SKILL_NAMES = {k: v[0] for k, v in cal.SKILLS.items()}
-MISC_NAMES = {k: v[1] for k, v in cal.MISCONCEPTIONS.items()}
+MISC_NAMES = {k: mt.pretty(v[1]) for k, v in cal.MISCONCEPTIONS.items()}
 LABELS = {**reader.LABELS, "graded": "Graded test or quiz", "glossary": "Word bank / glossary",
           "taught": "Has this topic been taught?"}
 FEEDBACK_NAMES = {"none": "None", "end": "At the end (answer key)", "immediate": "Immediate (auto-check)"}
@@ -337,15 +338,23 @@ def _safe(f):
 def compare_panel(cmp: dict | None, flags: list[str]) -> None:
     """How the assignment, answer key and teacher notes compare (tab 1, after reading)."""
     st.markdown("##### How your assignment, answer key and notes compare")
+    checked = bool(cmp) and (bool(cmp["problems"]) or bool(cmp["terms"]) or bool(cmp["skills_in_notes"]))
     if flags:
         st.warning("\n".join(f"- {f}" for f in flags))
+    elif checked:
+        st.success("Nothing missing or worded differently was found between your documents."
+                   + (f" {len(cmp['problems'])} problem(s) were matched with an answer in your key. This checks that "
+                      "the answers are there, not that they are right." if cmp["problems"] else ""))
     elif cmp:
-        st.success("No differences found between your documents.")
+        st.info("Nothing could be compared this time: none of the SI's quotes matched your documents, so there is no "
+                "result either way. You can run the comparison again.")
     if not cmp:
         return
     st.caption("Every item below is backed by quotes the program found in the documents. Anything the SI could not "
                "back with a real quote was dropped" + (f" ({cmp['dropped']} dropped)" if cmp.get("dropped") else "")
                + ". These are notes for you: they don't change the predicted percentages.")
+    if not checked:
+        return
     with st.expander("Details"):
         if cmp.get("has_notes"):
             nr, ar = cmp.get("notes_reading") or {}, cmp.get("assignment_reading") or {}
@@ -367,10 +376,35 @@ def compare_panel(cmp: dict | None, flags: list[str]) -> None:
                                             "Where your notes teach it": q or "Not found in your notes"}
                                            for k, q in cmp["skills_in_notes"].items()]),
                              hide_index=True, width="stretch")
-        if cmp.get("has_key"):
+        if cmp.get("has_key") and cmp["problems"]:
             st.dataframe(pd.DataFrame([{"Problem": p["label"], "Quote from assignment": p["assignment_quote"],
                                         "Answer in your key": p["key_quote"] or "No answer found"}
                                        for p in cmp["problems"]]), hide_index=True, width="stretch")
+
+
+def key_check_panel(rows: list[dict] | None) -> None:
+    """Tab 1, right after reading: the program solves the assignment's equations and checks the teacher's key."""
+    if not rows:
+        return
+    st.markdown("##### Your answer key, checked by algebra")
+    wrong = reader.key_check_flags(rows)
+    right, unread = [r for r in rows if r["status"] == "match"], [r for r in rows if r["status"] == "not found"]
+    if wrong:
+        st.warning("Please check your key:\n\n" + "\n".join(f"- {w}" for w in wrong))
+    if right:
+        st.success(f"{len(right)} answer(s) in your key agree with MIRROR's own solution.")
+    st.caption("MIRROR solves each equation itself; the SI isn't used for this check. It covers equations with one "
+               "unknown, not word problems or graphs. If your key is handwritten, a difference can also mean the "
+               "handwriting was misread."
+               + (" No readable answer was found for problem(s) " + ", ".join(r["label"] for r in unread) + "."
+                  if unread else ""))
+    with st.expander("See every answer that was checked"):
+        st.dataframe(pd.DataFrame([{"Problem": r["label"], "Equation": mt.pretty(r["equation"]),
+                                    "Your key says": mt.pretty(" and ".join(r["found"])) or "—",
+                                    "Solving it gives": mt.pretty(r["solution"]),
+                                    "Result": {"match": "Agrees", "differs": "Please check",
+                                               "not found": "Not found in the key"}[r["status"]]} for r in rows]),
+                     hide_index=True, width="stretch")
 
 
 def privacy_ok(key: str) -> bool:
@@ -483,8 +517,9 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         else:
             st.caption(f"Graph grids: {rw['grids_original']} in the original, {rw['grids_revised']} in this version.")
 
-    table = pd.DataFrame([{"#": x["id"], w["Item"]: x["text"], "Answer key": x["answer"],
-                           ("3 SI solutions" if w["algebra"] else "3 SI answers"): " | ".join(a or "—" for a in x["solves"]),
+    show = mt.pretty if w["algebra"] else str
+    table = pd.DataFrame([{"#": x["id"], w["Item"]: show(x["text"]), "Answer key": show(x["answer"]),
+                           ("3 SI solutions" if w["algebra"] else "3 SI answers"): " | ".join(show(a) or "—" for a in x["solves"]),
                            "Program check": {"pass": "passed", "fail": "FAILED", "n/a": "—"}[x["program"]],
                            "Status": {"ok": "Agreed", "flag": "FLAGGED", "teacher": "You check"}[x["status"]],
                            "Why": "; ".join(x["reasons"])} for x in checks])
@@ -498,10 +533,14 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.markdown(f"**Fix flagged {w['items']}** (edit the {w['item']}, its hint, or the answer, then re-check)")
             edits = {}
             for x in flagged:
-                st.markdown(f"{w['Item']} {x['id']} — " + "; ".join(x["reasons"]))
+                st.markdown(f"{w['Item']} {x['id']} — " + show("; ".join(x["reasons"])).replace("$", "\\$"))
                 prob = next(p for sec in rw["sections"] for p in sec["problems"] if p["id"] == x["id"])
+                if w["algebra"]:
+                    st.markdown("**Students see:** " + prob["text"]
+                                + (f"  \n**Hint:** {prob['hint']}" if prob.get("hint") else "")
+                                + f"  \n**Answer key:** {mt.answer_latex(x['answer'])}")
                 cc = st.columns([3, 3, 2])
-                plabel = w["Item"] + (" (math goes between $ signs)" if w["algebra"] else "")
+                plabel = w["Item"] + (" (to edit: type math between \\$ signs)" if w["algebra"] else "")
                 edits[x["id"]] = (cc[0].text_area(plabel, prob["text"],
                                                   key=f"{key}_t{x['id']}", height=80),
                                   cc[1].text_area("Hint (leave empty for none)", prob.get("hint", ""),
@@ -513,6 +552,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                         if p["id"] in edits:
                             p["text"], p["hint"], p["answer"] = edits[p["id"]]
                             p["original_key_answer"] = ""
+                            p.pop("corrected_from", None)        # the teacher has now seen and accepted it
                 with st.spinner("Solving three more times and checking…" if w["item"] == "problem" and w["algebra"]
                                 else "Answering three more times and comparing…"):
                     solves = rewriter.solve_three_times(rw, ask_ai())
@@ -766,7 +806,7 @@ with st.sidebar:
                                help="Counts as practice, like the topics under “Already taught”: predicted success "
                                     "rises with each practice opportunity (fitted from real Algebra I student data).")
     _prof = tp.load(me) if me else {}
-    _saved_prior = _prof.get("prior_topics", [])
+    _saved_prior = tp.unique_topics(_prof.get("prior_topics", []))      # one spelling of each topic
     _saved_dur = _prof.get("prior_durations", {})
     prior = st.multiselect("Already taught: content this assignment builds on", _saved_prior, key="prior_sel",
                            accept_new_options=True, placeholder="Type a topic and press Enter",
@@ -785,10 +825,24 @@ with st.sidebar:
                    "(fitted from real Algebra I student data). How many opportunities a class day is worth is set by "
                    "your team in assumptions.json. The SI also reads this list and builds on it when it rewrites.")
     if me and prior_rows and (set(prior) - set(_saved_prior) or any(_saved_dur.get(a) != b for a, b in prior_rows)):
-        _prof["prior_topics"] = sorted(set(_saved_prior) | set(prior), key=str.lower)
+        _prof["prior_topics"] = tp.unique_topics([*_saved_prior, *prior])
         _prof["prior_durations"] = {**_saved_dur, **dict(prior_rows)}
         tp.save(_prof)
     st.session_state["_prior_rows"] = prior_rows
+    if me and _saved_prior and not DEMO:
+        def _remove_topics(teacher_name: str) -> None:
+            gone = st.session_state.get("prior_remove", [])
+            tp.remove_topics(teacher_name, gone)
+            keys = {tp.topic_key(t) for t in gone}
+            st.session_state["prior_sel"] = [t for t in st.session_state.get("prior_sel", [])
+                                             if tp.topic_key(t) not in keys]
+            st.session_state["prior_remove"] = []
+        with st.expander("Clean up my topic list"):
+            st.multiselect("Topics to remove", _saved_prior, key="prior_remove", placeholder="Pick topics",
+                           help="Removes them from this list only. Your saved assignments don't change.")
+            st.button("Remove from my list", on_click=_remove_topics, args=(me,),
+                      disabled=not st.session_state.get("prior_remove"))
+            st.caption("Spelling differences (“two step” and “two-step”) are combined automatically.")
     st.caption("All students are synthetic (fictitious names, marked “synthetic”). No real student data is used.")
 
     st.divider()
@@ -928,6 +982,11 @@ with tab_upload:
             text, how = got["text"]
             if len(text.split()) < 5:
                 raise reader.ReaderError(f"{path.name}: almost no text found.")
+            fraction_flags = []
+            if how == "PDF text" and reader.lost_fractions(text):
+                with st.spinner("Reading the stacked fractions from the picture of the page…"):
+                    text, fraction_flags = reader.restore_fractions(path, text, caller)
+                _report("stacked fractions")
             key_txt = got["key"][0] if "key" in got else None
             notes_txt = got["notes"][0] if "notes" in got else None
             # Round 2: the two reads of the assignment only. The topic list and the comparison with the key and
@@ -939,6 +998,13 @@ with tab_upload:
                 result = reader.analyze_text(text, how, caller, canon, int(grade), language, key_txt, notes_for_si)
                 _report("the two reads of the assignment")
                 final, flags = reader.auto_settings(result)
+                flags += fraction_flags
+                key_rows = []
+                if key_txt and subjects.words(canon)["algebra"]:
+                    try:
+                        key_rows = mc.check_teacher_key(text, key_txt)      # algebra by the program, no SI call
+                    except Exception:           # noqa: BLE001 — an extra: never block the reading
+                        traceback.print_exc()
                 name = reader.unique_name(path.stem)
                 saved = reader.save_result(path.name, result, name, final)
                 if teacher.strip() or custom_criteria.strip():
@@ -951,7 +1017,7 @@ with tab_upload:
                     reader.save_notes_text(saved.name, notes_txt)
             st.session_state["last_read"] = dict(result=result, final=final, flags=flags, name=saved.name,
                                                  file=path.name, has_key=bool(key_txt), has_notes=bool(notes_txt),
-                                                 cmp=cmp, cmp_flags=cmp_flags, topics=topics)
+                                                 cmp=cmp, cmp_flags=cmp_flags, topics=topics, key_rows=key_rows)
             st.session_state["pending_select"] = saved.name
             hosting.demo_spend_si(st)
             st.rerun()
@@ -975,6 +1041,7 @@ with tab_upload:
                               (False, False): ""}[(bool(lr.get("has_key")), bool(lr.get("has_notes")))])
         if lr["flags"]:
             st.warning("Worth a look:\n\n" + "\n".join(f"- {f}" for f in lr["flags"]))
+        key_check_panel(lr.get("key_rows"))
         topics_panel(lr)
         if lr.get("cmp") or lr.get("cmp_flags"):
             compare_panel(lr.get("cmp"), lr.get("cmp_flags") or [])
@@ -1012,7 +1079,7 @@ with tab_upload:
                     except ValueError as e:
                         st.error(str(e))
         with st.expander("Text the SI read, and its evidence"):
-            st.text(lr["result"]["text"])
+            st.text(mt.pretty(lr["result"]["text"]))
             ev = pd.DataFrame([{"Setting": LABELS[s], "SI answer": reader._nice(s, r["value"]),
                                 "Quote from the page": r["evidence"], "Note": r["note"]}
                                for s, r in lr["result"]["combined"].items()])
@@ -1294,7 +1361,7 @@ with tab_versions:
                       key="version_goal", horizontal=True)
     v_key = (profile, n_students, int(seed), v_name, describe(v_base), v_goal)
     if st.button("Suggest versions", type="primary"):
-        with st.spinner("Trying 1, 2, 3 and 4 versions…"):
+        with st.spinner("Trying 1, 2, 3 and 4 versions (MIRROR's own calculation, no SI needed)…"):
             st.session_state["versions"] = dict(key=v_key, res=grouping.propose_versions(students, v_base, v_goal))
     vs = st.session_state.get("versions")
     group_of, colors = None, None
