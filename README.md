@@ -10,6 +10,9 @@ Built for the Presidential SI Challenge (Educator category) by teachers at Charl
 
 🌐 **MIRROR online:** [https://mirror-1twy.onrender.com](https://mirror-1twy.onrender.com)
 
+📖 **[Open the Teacher Guide](https://bmorrow574.github.io/classroom_twin/)**: how to use MIRROR, step by step, with
+screenshots. Nothing to install.
+
 - **Try the demo:** no password needed. Upload your own blank assignment and get 3 SI uses. Your uploads are
   private to you and deleted after 24 hours.
 - **Team use:** sign in with the team password. The project lead gives it out in person; it is never written in
@@ -206,13 +209,14 @@ surname file. Names are drawn at random, independent of every other trait.
 
 ## Get Started (Teachers, First Time)
 
-You don't need to install anything. MIRROR runs in your web browser.
+You don't need to install anything. MIRROR runs in your web browser. The
+[Teacher Guide](https://bmorrow574.github.io/classroom_twin/) shows these steps with screenshots.
 
 **You need:** the MIRROR link, the team password (or use **Try the demo**), and a **blank** assignment (PDF, Word
 file, screenshot or text file). An answer key and your lesson notes are optional but help.
 
 1. **Sign in** with the team password, or click **Try the demo**.
-2. **1 · You:** type your name the same way every time. Your assignments, topics and preferences are saved under it.
+2. **1 · You:** type your name and press Enter (the tabs stay empty until you do). Type it the same way every time. Your assignments, topics and preferences are saved under it.
 3. **2 · School:** pick your school type. Optional: enter your school's SAT, ACT or ERB results (never sent to the SI).
 4. **3 · Subject** and **4 · Class:** pick the subject, grade and number of students (4–30).
 5. **5 · This lesson:** pick the assignment type and time. Under **Already taught**, pick the topics this
@@ -267,6 +271,7 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 | `hosting.py` | Online sign-in, demo mode and its limits |
 | `naep_rate.py`, `validate.py`, `validate_gains.py` | NAEP rating and the validation report |
 | `main.py` | Runs everything from the terminal |
+| `docs/index.html` | The Teacher Guide web page (GitHub Pages) |
 | `tools/fit_kdd.py`, `data/kdd_fit.json` | Fits the practice numbers from KDD Cup 2010 data |
 | `tools/build_names.py`, `data/names_by_birth_year.json` | Synthetic students' names: SSA baby names by birth year, Census 2010 surnames |
 
@@ -344,6 +349,8 @@ Values with no source  → only in assumptions.json, with who set them and why
 ## Privacy and Safety
 
 * All students are synthetic. No student records, surveys or student work are collected.
+* **MIRROR uses Google Gemini's free service. Google may use what is uploaded to improve its products, so never upload
+  anything private.**
 * The SI reads only what the teacher uploads or types: the blank assignment, and optionally the answer key, lesson
   notes, "Already taught" topics and notes typed for a rewrite. None of it should contain student or school names.
 * Nothing about a school (name, code, scores) is sent to the SI.
