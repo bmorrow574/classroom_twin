@@ -46,9 +46,11 @@ From the moment a teacher uploads a blank assignment:
    teacher confirms that no personal or school-identifying information is in it.
 2. **The SI reads it twice.** It fills in the assignment's settings (difficulty, steps, vocabulary, supports), and
    every answer must quote the assignment. The program checks each quote against the page.
-3. **The SI lists the topics in the assignment.** The teacher confirms them from a dropdown (or clicks "Confirm all
-   topics in the assignment"). Confirmed topics are saved under the teacher's name.
-4. **The SI compares the assignment, answer key and teacher notes.** It flags words in the assignment that the
+3. **The SI lists the topics in the assignment** (when the teacher asks). The teacher confirms them from a dropdown
+   (or clicks "Confirm all topics in the assignment"). Confirmed topics are saved under the teacher's name.
+4. **The answer key is checked.** Right after reading, the program (not the SI) solves every equation with one
+   unknown and flags any answer in the teacher's key that doesn't match. When the teacher asks, the SI also compares
+   the assignment, answer key and teacher notes. It flags words in the assignment that the
    teacher's notes never use or name differently (for example "slope" vs. "rate of change"), notes written well
    above the assignment's reading level, skills the notes don't teach, and problems with no answer in the key.
 5. **Predictions for a synthetic class like yours.** Percent correct for each student and the class, with reasons
@@ -57,10 +59,12 @@ From the moment a teacher uploads a blank assignment:
    changes may be suggested, for which assignment types, is set by the team in each subject's file (for example,
    no group work for homework or tests, and no "make the problems easier" in math).
 7. **A checked rewrite.** The SI rewrites with only the changes the teacher ticked. Every problem is solved three
-   more times by the SI without the key, math is checked by the program with algebra, and disagreements are
-   flagged. The Word download stays locked until the teacher confirms they read it.
-8. **Versions and seating.** Optionally split the assignment into 2–4 versions for different groups and choose a
-   seating plan.
+   more times by the SI without the key, and math is checked by the program with algebra where possible. If the
+   answer is proven by the exact equation printed in the problem, a different SI solution is shown as a note; other
+   disagreements are flagged. When an answer to an equation is wrong, MIRROR puts the correct one in the key and flags
+   it for the teacher. The Word download stays locked until the teacher confirms they read it.
+8. **Versions and seating.** Optionally split the assignment into 2–4 versions for different groups, rewrite them all
+   with one button, and choose a seating plan. MIRROR lists which version goes to which desk (synthetic students).
 
 ---
 
@@ -91,17 +95,22 @@ The SI's job is constrained by the program, not just by its instructions:
 * Reading level is computed by the program, not the SI
 * Answer keys and teacher notes are read from pictures of the pages, so **handwritten answers** and pen marks
   added on a tablet are included (the typed text layer of a PDF leaves handwriting out)
+* A PDF's text often loses **stacked fractions**. The SI reads them from the picture of the page, and the program
+  accepts the result only if it has exactly the letters, digits and signs the PDF has
+* The teacher's answer key **may contain mistakes**, so the SI works out every answer itself instead of copying it
 
 ### The Teacher Decides
 
 MIRROR suggests; the teacher chooses. Topics count only after the teacher confirms them. Rewrites use only the
-changes the teacher ticked. Downloads are locked until the teacher confirms they read the new assignment.
+changes the teacher ticked. Downloads are locked until the teacher confirms they read the new assignment. When no
+change helps the teacher's goal, MIRROR says so, and the teacher can still choose any change.
 
 ### Privacy by Design
 
 * Students are synthetic; MIRROR never asks for real student information
 * **Nothing about a school is ever sent to the SI.** School test scores are converted inside MIRROR
-* A red warning and a required checkbox come before every upload to the SI
+* A red warning and a required checkbox come before every upload and every rewrite
+* Student names, desks and scores are never sent to the SI, even though the students are synthetic
 * Demo visitors' files are deleted after 24 hours
 
 ---
@@ -211,12 +220,26 @@ file, screenshot or text file). An answer key and your lesson notes are optional
    effect of practice.
 6. **1 · Assignment tab:** read the red warning, remove any names or identifying information, tick the box, upload,
    and click **Read it**.
-7. **Confirm the topics** the SI found, and read **"How your assignment, answer key and notes compare."**
+7. **Check what MIRROR found.** Look at "Worth a look" and, if you uploaded a key, **"Your answer key, checked by
+   algebra."** Optional: click **Find the topics in this assignment** and confirm them, or **Compare my assignment with
+   my answer key and notes.**
 8. **2 · Predictions:** see how a class like yours is likely to do and why.
-9. **3 · Change and re-test** and **4 · Suggestions and rewrite:** try changes, then rewrite with the SI. Read the new
-   version, tick the confirmation box, and download the Word file.
-10. Optional: **5 · Versions and seating** and **6 · Teacher setup** (ten one-minute lessons that teach MIRROR your
-    preferences).
+9. **3 · Change and re-test** and **4 · Suggestions and rewrite:** try changes, tick the ones you want, tick the
+   privacy box, then rewrite with the SI. Read the new version, fix anything flagged, tick the confirmation box, and
+   download the Word file.
+10. **5 · Versions and seating** (optional): click **Suggest versions**, then **Rewrite all versions**. Read and confirm
+    each one, then download them together with the list of which version goes to which desk. The names are synthetic,
+    so match the desks to your own students.
+11. **6 · Teacher setup** (optional): ten one-minute lessons that teach MIRROR your preferences.
+
+**If something looks wrong**
+
+| What you see | What to do |
+|---|---|
+| "The SI is busy" or "has reached its use limit" | Wait a few minutes and try again. Predictions, suggestions and seating don't need the SI. |
+| "Problem 12 may have a stacked fraction…" | Check that problem, or upload a screenshot of the page. |
+| Equations missing from a Word file | Save it as a PDF and upload that. |
+| Many answers flagged in your key | Check that it's the key for this assignment and the handwriting is clear. |
 
 MIRROR suggests; **you decide**. Always read a rewritten assignment before you use it with students.
 
@@ -234,8 +257,9 @@ MIRROR suggests; **you decide**. Always read a rewritten assignment before you u
 | `assignments.py` | Describes an assignment and makes the predictions, with the likely range |
 | `school_scores.py` | Converts a school's SAT, ACT or ERB results (never sent to the SI) |
 | `recommender.py` | Tries every change and ranks them for one class |
-| `rewriter.py` | SI rewrite: three SI solves per problem, flags, Word file |
-| `math_check.py` | The program's own algebra check (SymPy) |
+| `rewriter.py` | SI rewrite: three SI solves per problem, flags, Word files, and the "who gets which version" list |
+| `math_check.py` | The program's own algebra checks (SymPy), including the teacher's answer key |
+| `mathtext.py` | Shows math as it is printed (fractions, exponents), on screen and in Word |
 | `grouping.py` | 1–4 versions per assignment, with a fairness table |
 | `classroom.py` | 3D classroom, desk colors, seating |
 | `teacher_profile.py` | Teacher preferences and confirmed topics, saved per teacher |
@@ -292,6 +316,7 @@ Quote not found        → answer dropped (never guessed)
 "Not there" claims     → kept only if both SI reads agree
 No verified answer     → team-set default from assumptions.json, always flagged
 Topics                 → count only after the teacher confirms them
+Teacher's answer key   → checked by algebra; may be wrong, so the SI never just copies it
 Rewrite                → 3 SI solves + algebra check; download locked until the teacher confirms
 Values with no source  → only in assumptions.json, with who set them and why
 ```
@@ -307,6 +332,10 @@ Values with no source  → only in assumptions.json, with who set them and why
 * The practice effect and the during-the-unit starting point come from Algebra I tutoring software with instant
   feedback, used mostly in schools that bought it; classroom practice and other classes may differ. The
   during-the-unit start has not yet been checked against real class results.
+* The answer key check covers equations with one unknown, not word problems or graphs. Misread handwriting can cause
+  a false flag.
+* Equations made with Word's equation tool are not read from Word files yet; use a PDF.
+* The SI is an outside service: it can be busy or reach a daily limit.
 * The document comparison and topic list produce notes for the teacher; they don't change predictions.
 * Predictions are for synthetic students: use them to compare versions of an assignment, never to judge a real student.
 
@@ -315,8 +344,8 @@ Values with no source  → only in assumptions.json, with who set them and why
 ## Privacy and Safety
 
 * All students are synthetic. No student records, surveys or student work are collected.
-* The SI reads only what the teacher uploads: the blank assignment, and optionally the answer key and lesson notes.
-  Anything typed in teacher notes goes to the SI, so notes must not contain student or school names.
+* The SI reads only what the teacher uploads or types: the blank assignment, and optionally the answer key, lesson
+  notes, "Already taught" topics and notes typed for a rewrite. None of it should contain student or school names.
 * Nothing about a school (name, code, scores) is sent to the SI.
 * Real student data must never be added to this folder. A future pilot with classroom results would need to be
   de-identified, covered by a school agreement, consented, and follow FERPA and school policy.
