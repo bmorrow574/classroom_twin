@@ -407,12 +407,15 @@ def key_check_panel(rows: list[dict] | None) -> None:
                      hide_index=True, width="stretch")
 
 
-def privacy_ok(key: str) -> bool:
+def privacy_ok(key: str, rewrite: bool = False) -> bool:
     """Red warning before anything is uploaded to the SI. True once the teacher ticks the box."""
-    st.error("**Before you upload: this file is sent to the SI.** Remove every student name, teacher name, "
+    first = ("**Before you rewrite: the assignment, your key, your notes and anything you typed are sent to the SI.**"
+             if rewrite else "**Before you upload: this file is sent to the SI.**")
+    st.error(first + " Remove every student name, teacher name, "
              "school name, and any other information that identifies a person or a school (ID numbers, email "
              "addresses, phone numbers, class periods with names, student work).", icon="🛑")
-    return st.checkbox("I checked: no personal or school-identifying information is in what I'm uploading.",
+    return st.checkbox("I checked: no personal or school-identifying information is in what I'm "
+                       + ("sending." if rewrite else "uploading."),
                        key=f"privacy_{key}")
 
 
@@ -430,7 +433,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         return
     teacher_key = reader.key_text(base.name)
     lesson_notes = reader.notes_text(base.name)
-    ok = privacy_ok(f"{key}_rw") if (not teacher_key or not lesson_notes) and not DEMO else True
+    ok = privacy_ok(f"{key}_rw", rewrite=True)      # always: no rewrite, upload or re-check until the box is ticked
     if not teacher_key and not DEMO:
         up_key = st.file_uploader("Your answer key for the original (optional). If you add one, the SI keeps your "
                                   "answers and any difference is flagged.", type=["pdf", "docx", "png", "jpg", "jpeg", "txt"],
@@ -445,7 +448,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 st.rerun()
             except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
                 st.error(f"Could not read the answer key: {e}")
-    else:
+    elif teacher_key:
         st.caption("Using your answer key for this assignment.")
 
     if not lesson_notes and not DEMO:
@@ -462,7 +465,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 st.rerun()
             except Exception as e:      # noqa: BLE001 — show any reading problem to the teacher
                 st.error(f"Could not read your notes: {e}")
-    else:
+    elif lesson_notes:
         st.caption("Using your lesson notes for this assignment.")
 
     w = subjects.words(base.subject)
@@ -471,7 +474,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
     if DEMO:
         st.caption(f"Demo: a rewrite uses 1 SI use. You have {hosting.demo_uses_left(st)} left.")
     if st.button(f"Rewrite with SI and check every {w['item']}", type="primary", key=f"{key}_go",
-                 disabled=not changes) and hosting.demo_can_use_si(st):
+                 disabled=not changes or not ok) and ok and hosting.demo_can_use_si(st):
         profile = tp.load(st.session_state.get("teacher", ""))
         notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
         if offered is not None:
@@ -490,6 +493,8 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.error(f"Something went wrong ({type(e).__name__}: {e}). The full details are in the Terminal window.")
     if not changes:
         st.caption("Tick at least one change to rewrite.")
+    elif not ok:
+        st.caption("Tick the box under the red warning to rewrite.")
 
     got = st.session_state.get(run_key)
     if not got:
@@ -546,7 +551,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                                   cc[1].text_area("Hint (leave empty for none)", prob.get("hint", ""),
                                                   key=f"{key}_h{x['id']}", height=80),
                                   cc[2].text_input("Answer", x["answer"], key=f"{key}_a{x['id']}"))
-            if st.form_submit_button("Re-check" + (" (uses 1 SI use)" if DEMO else "")) and hosting.demo_can_use_si(st):
+            if st.form_submit_button("Re-check" + (" (uses 1 SI use)" if DEMO else ""), disabled=not ok) and ok and hosting.demo_can_use_si(st):
                 for sec in rw["sections"]:
                     for p in sec["problems"]:
                         if p["id"] in edits:
