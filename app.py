@@ -71,6 +71,7 @@ def seating_chart_path() -> Path:
 
 
 SKILL_NAMES = {k: v[0] for k, v in cal.SKILLS.items()}
+LIMIT_WAIT_S = 60                            # "all versions": wait this long once if the SI's per-minute limit is hit
 MISC_NAMES = {k: mt.pretty(v[1]) for k, v in cal.MISCONCEPTIONS.items()}
 LABELS = {**reader.LABELS, "graded": "Graded test or quiz", "glossary": "Word bank / glossary",
           "taught": "Has this topic been taught?"}
@@ -446,6 +447,152 @@ def nothing_helps(students, a: Assignment, goal: str) -> str:
     return first + now + "The assignment fits most of this class as it is."
 
 
+def rewrite_sig(base: Assignment, changes: list[str], version_label: str = "", extra_note: str = "") -> tuple:
+    """What a rewrite was made from. If any of it changes, the old rewrite no longer counts."""
+    return (base.name, tuple(changes), version_label, extra_note)
+
+
+def run_rewrite(base: Assignment, changes: list[str], key: str, version_label: str = "",
+                offered: list[dict] | None = None, extra_note: str = "") -> str:
+    """SI rewrite, three SI solutions and the program's checks. Keeps the result for rewrite_panel; returns "" or a
+    message for the teacher. Student names are never sent."""
+    profile = tp.load(st.session_state.get("teacher", ""))
+    notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
+    if offered is not None:
+        tp.record_choice(profile, base.name, offered, changes, [], extra_note)
+    try:
+        res = rewriter.check_rewrite(reader.source_text(base.name), base.subject, changes, ask_ai(),
+                                     reader.key_text(base.name), notes,
+                                     f"{version_label} version" if version_label else "", base.grade,
+                                     base.language, with_prior(reader.notes_text(base.name)))
+    except (reader.ReaderError, rewriter.RewriteError) as e:
+        return str(e)
+    except Exception as e:              # noqa: BLE001 — network problems, API errors, unexpected replies
+        traceback.print_exc()               # full details in the Terminal window
+        return f"Something went wrong ({type(e).__name__}: {e}). The full details are in the Terminal window."
+    if version_label:                       # every version carries the same title, so none looks different
+        same = st.session_state.setdefault("version_titles", {})
+        res["rewrite"]["title"] = same.setdefault(base.name, res["rewrite"]["title"])
+    tries = st.session_state.setdefault("rewrite_tries", {})
+    n = tries[(base.name, version_label)] = tries.get((base.name, version_label), 0) + 1
+    st.session_state[f"rw_{key}"] = dict(sig=rewrite_sig(base, changes, version_label, extra_note), res=res, n=n,
+                                         title=rewriter.rewrite_title(base.name, n, version_label))
+    hosting.demo_spend_si(st)
+    return ""
+
+
+def arrange_seats(base: Assignment, choice: str, group_of: dict | None, colors: list[str]):
+    """(students, room) in the seats the teacher picked at the bottom of tab 5."""
+    seated = copy.deepcopy(students)
+    room = build_room(seated, n_students)
+    if choice.startswith("Sit together") and group_of:
+        room.seat_in_groups(seated, group_of, colors)
+    elif choice.startswith("Preferential"):
+        df = predict_class(seated, base, with_range=False)
+        room.seat_front_first(seated, dict(zip(df["student_id"], df["expected_gain"])))
+    return seated, room
+
+
+def all_versions_panel(base: Assignment, opt: dict, k_use: int, seat_choice: str) -> None:
+    """Tab 5: rewrite every version with one button. Not in the demo, where each rewrite uses one of three SI uses."""
+    todo = [v for v in opt["versions"] if v["plan"]]
+    if DEMO or len(todo) < 2 or reader.source_text(base.name) is None:
+        return
+    st.markdown("#### Rewrite every version at once")
+    others = [v["color"] for v in opt["versions"] if not v["plan"]]
+    st.caption(f"Makes the {', '.join(v['color'] for v in todo)} versions one after another "
+               f"(about {4 * len(todo)} SI requests; usually a minute or two, longer if the SI is busy)."
+               + (f" {', '.join(others)} uses the assignment you uploaded, so it needs no rewrite." if others else ""))
+    ok = privacy_ok(f"t5all_{reader._slug(base.name)}", rewrite=True)
+
+    def spec(v):
+        return [p["change"] for p in v["plan"]], version_key(base, k_use, v["color"]), v["color"]
+
+    def done(v):
+        ch, key, color = spec(v)
+        got = st.session_state.get(f"rw_{key}")
+        return bool(got) and got["sig"] == rewrite_sig(base, ch, color)
+
+    missing = [v for v in todo if not done(v)]
+    label = ("Rewrite all versions again" if not missing else "Rewrite all versions" if len(missing) == len(todo)
+             else "Rewrite the missing versions: " + ", ".join(v["color"] for v in missing))
+    if st.button(label, type="primary", disabled=not ok, key=f"t5all_go_{reader._slug(base.name)}_{k_use}") and ok:
+        failed, waited, bar = [], False, st.progress(0.0)
+        batch = missing or todo
+        for i, v in enumerate(batch):
+            bar.progress(i / len(batch), f"Rewriting and checking the {v['color']} version ({i + 1} of {len(batch)})…")
+            error = run_rewrite(base, *spec(v))
+            if error and "use limit" in error and not waited:       # often a per-minute limit: wait it out once
+                waited = True
+                bar.progress(i / len(batch), "The SI's free limit was reached. Waiting one minute, then trying again…")
+                time.sleep(LIMIT_WAIT_S)
+                error = run_rewrite(base, *spec(v))
+            if error:
+                failed.append(v["color"])
+                st.error(f"{v['color']}: {error}")
+                if "use limit" in error or "busy or unavailable" in error:      # don't keep the teacher waiting
+                    failed += [x["color"] for x in batch[i + 1:]]
+                    break
+        bar.empty()
+        if failed:
+            st.warning("Not made yet: " + ", ".join(failed) + ". The finished versions are kept. Press the button again "
+                       "in a few minutes to make only the missing ones.")
+    if not ok:
+        st.caption("Tick the box under the red warning to rewrite.")
+    if all(done(v) for v in todo):
+        st.success("Every version is ready. Open each one below, check it, and tick its box. Then download them all "
+                   "together under the versions.")
+
+
+def version_key(base: Assignment, k_use: int, color: str) -> str:
+    return f"t5_{reader._slug(base.name)}_{k_use}_{color}"
+
+
+def all_versions_download(base: Assignment, opt: dict, k_use: int, seated: list, seat_choice: str) -> None:
+    """Under the versions: the list of who gets what, and every rewrite in one .zip once each one is confirmed."""
+    if DEMO or k_use < 2:
+        return
+    ready, waiting, rows = [], [], []
+    for v in opt["versions"]:
+        got = st.session_state.get("rw_" + version_key(base, k_use, v["color"])) if v["plan"] else None
+        changes = [p["change"] for p in v["plan"]]
+        if got and got["sig"] != rewrite_sig(base, changes, v["color"]):
+            got = None
+        if v["plan"]:
+            if got and st.session_state.get(f"{version_key(base, k_use, v['color'])}_confirm_{got['n']}"):
+                ready.append((v["color"], got))
+            else:
+                waiting.append(v["color"] + (" (not made yet)" if not got else " (not confirmed yet)"))
+        paper = (got["title"] if got else f"the {v['color']} rewrite (not made yet)") if v["plan"] else \
+            f"“{base.name}”, the assignment you uploaded"
+        rows.append(dict(color=v["color"], paper=paper, students=desk_list(v["students"], seated)))
+    listing = rewriter.who_gets_docx(base.name, rows, "together by version color" if seat_choice.startswith("Sit")
+                                     else "students farthest from 80% at the front" if seat_choice.startswith("Pref")
+                                     else "the current seating chart")
+    lname = rewriter.file_name(f"{base.name} - Who gets which version")
+    st.markdown("#### Download for class")
+    c1, c2 = st.columns(2)
+    if any(v["plan"] for v in opt["versions"]):
+        files = [(rewriter.file_name(g["title"]),
+                  rewriter.build_docx(g["res"]["rewrite"], g["res"]["checks"], color, g["title"])) for color, g in ready] if not waiting else []
+        c1.download_button("Download all versions and the list (.zip)", rewriter.bundle(files + [(lname, listing)]),
+                           file_name=rewriter.file_name(f"{base.name} - All versions").replace(".docx", ".zip"),
+                           mime="application/zip", type="primary", disabled=bool(waiting), key=f"t5zip_{k_use}",
+                           on_click=lambda: [rewriter.log_download(base.name, g["res"], color, True)
+                                             for color, g in ready])
+        if waiting:
+            c1.caption("Unlocks when every rewrite is made, and its “I read the new assignment” box is ticked. Still "
+                       "waiting for: " + ", ".join(waiting) + ".")
+    c2.download_button("Download only the list (.docx)", listing, file_name=lname, key=f"t5list_{k_use}",
+                       mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    c2.caption("Which version goes to which desk, in the seats chosen under “Seating for this assignment”.")
+
+
+def desk_list(ids: list[str], seated: list) -> list[tuple[int, str]]:
+    """[(desk number, name)] in desk order."""
+    return sorted((s.desk_number, s.name) for s in seated if s.student_id in set(ids))
+
+
 def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label: str = "",
                   offered: list[dict] | None = None, extra_note: str = ""):
     """AI rewrite → 3 AI solves + program check → flags → confirm → Word download."""
@@ -493,30 +640,15 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
 
     w = subjects.words(base.subject)
     run_key = f"rw_{key}"
-    sig = (base.name, tuple(changes), version_label, extra_note)
+    sig = rewrite_sig(base, changes, version_label, extra_note)
     if DEMO:
         st.caption(f"Demo: a rewrite uses 1 SI use. You have {hosting.demo_uses_left(st)} left.")
     if st.button(f"Rewrite with SI and check every {w['item']}", type="primary", key=f"{key}_go",
                  disabled=not changes or not ok) and ok and hosting.demo_can_use_si(st):
-        profile = tp.load(st.session_state.get("teacher", ""))
-        notes = tp.notes_for_prompt(profile) + ([f'Teacher note: "{extra_note}"'] if extra_note.strip() else [])
-        if offered is not None:
-            tp.record_choice(profile, base.name, offered, changes, [], extra_note)
-        try:
-            with st.spinner(f"Rewriting, then {w['check_message']}…"):
-                res = rewriter.check_rewrite(src, base.subject, changes, ask_ai(), teacher_key, notes,
-                                             f"{version_label} version" if version_label else "", base.grade,
-                                             base.language, with_prior(lesson_notes))
-            tries = st.session_state.setdefault("rewrite_tries", {})
-            tries[(base.name, version_label)] = tries.get((base.name, version_label), 0) + 1
-            st.session_state[run_key] = dict(sig=sig, res=res, title=rewriter.rewrite_title(
-                base.name, tries[(base.name, version_label)], version_label))
-            hosting.demo_spend_si(st)
-        except (reader.ReaderError, rewriter.RewriteError) as e:
-            st.error(str(e))
-        except Exception as e:          # noqa: BLE001 — network problems, API errors, unexpected replies
-            traceback.print_exc()           # full details in the Terminal window
-            st.error(f"Something went wrong ({type(e).__name__}: {e}). The full details are in the Terminal window.")
+        with st.spinner(f"Rewriting, then {w['check_message']}…"):
+            error = run_rewrite(base, changes, key, version_label, offered, extra_note)
+        if error:
+            st.error(error)
     if not changes:
         st.caption("Tick at least one change to rewrite.")
     elif not ok:
@@ -600,7 +732,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
             st.markdown("**What the SI changed:** " + " · ".join(map(str, rw["change_notes"])))
 
     ok = st.checkbox("I read the new assignment and its answer key, and checked every flagged and open-ended "
-                     f"{w['item']}.", key=f"{key}_confirm")
+                     f"{w['item']}.", key=f"{key}_confirm_{got['n']}")     # a new rewrite must be read again
     fname = rewriter.file_name(got["title"])
     st.download_button("Download Word file (.docx)", rewriter.build_docx(rw, checks, version_label, got["title"]),
                        file_name=fname, disabled=not ok, type="primary", key=f"{key}_dl",
@@ -1291,7 +1423,7 @@ with tab_change:
 # ---------------------------------------------------------------------------
 
 with tab_suggest:
-    st.markdown("The twin tries **every change you could make** (and every combination of up to three) on the same "
+    st.markdown(f"The twin tries **every change you could make** (and every combination of up to {recommender.MAX_CHANGES}) on the same "
                 "students and suggests the ones predicted to help **this class** most. **You choose** which changes "
                 "to make; then the SI can rewrite the assignment with them.")
     s_name = st.selectbox("Assignment", names, key="suggest_choice")
@@ -1333,6 +1465,10 @@ with tab_suggest:
         singles = rec["singles"]
         offered = [dict(change=r["change"], setting=r["setting"]) for _, r in singles.iterrows()
                    if r["change"] in plan_labels or r["improvement"] > 0]
+        if not offered and len(singles):        # nothing helps this goal: still let the teacher choose
+            offered = [dict(change=r["change"], setting=r["setting"]) for _, r in singles.iterrows()]
+            st.caption("None of these helps the goal above, so none is ticked. You can still choose any of them and "
+                       "rewrite the assignment.")
         chosen = []
         for i, o in enumerate(offered):
             row = singles[singles["change"] == o["change"]].iloc[0]
@@ -1411,6 +1547,11 @@ with tab_versions:
         opt = res["options"][k_use]
         group_of = opt["color_of"]
         colors = {v["color"]: v["hex"] for v in opt["versions"]}
+        seat_now = st.session_state.get("seat_choice") or "Keep current seats"
+        if seat_now.startswith("Sit together") and len(colors) < 2:
+            seat_now = "Keep current seats"
+        seated, _ = arrange_seats(v_base, seat_now, group_of, list(colors))
+        all_versions_panel(v_base, opt, k_use, seat_now)
         for v in opt["versions"]:
             with st.container(border=True):
                 st.markdown(chip(v["color"], v["hex"]) + f" **{v['n']} students** · predicted "
@@ -1419,13 +1560,17 @@ with tab_versions:
                 st.markdown("Changes: " + ("; ".join(p["change"] for p in v["plan"]) or (
                     "none — use " + ("the assignment you uploaded, " if reader.source_text(v_base.name) else "")
                     + f"“{v_base.name}”, as it is")))
-                st.caption("Students: " + ", ".join(v["students"]))
+                st.markdown("**Give to:** " + " · ".join(f"Desk {d}: {name}" for d, name in desk_list(v["students"],
+                                                                                                    seated)))
                 if v["plan"]:
                     with st.expander(f"Rewrite the {v['color']} version"):
                         rewrite_panel(v_base, [p["change"] for p in v["plan"]],
-                                      f"t5_{reader._slug(v_name)}_{k_use}_{v['color']}", version_label=v["color"])
+                                      version_key(v_base, k_use, v["color"]), version_label=v["color"])
+        st.caption("Names are MIRROR's synthetic students, in the seats chosen under “Seating for this assignment”. "
+                   "Names are never sent to the SI.")
+        all_versions_download(v_base, opt, k_use, seated, seat_now)
         if k_use > 1:
-            st.markdown("**Who gets which version** (compared with the whole class)")
+            st.markdown("**Support groups in each version** (compared with the whole class)")
             st.dataframe(opt["fairness"], hide_index=True, width="stretch")
             for n in opt["notes"]:
                 st.warning(n)
@@ -1439,17 +1584,12 @@ with tab_versions:
         seat_opts.insert(1, "Sit together by version color")
     seat_choice = st.radio("Would you like to re-group the student desks?", seat_opts, key="seat_choice")
     st.caption("Seating does not change any prediction — the model has no rule for where a student sits.")
-    s_students = copy.deepcopy(students)
-    s_room = build_room(s_students, n_students)
+    s_students, s_room = arrange_seats(v_base, seat_choice, group_of, list(colors or {}))
     v_df = predict_class(s_students, v_base, with_range=False)
     if seat_choice.startswith("Sit together"):
-        s_room.seat_in_groups(s_students, group_of, list(colors))
         fig = s_room.build_figure(grade_label=f"Grade {grade}", color_by="version", version_of=group_of, version_colors=colors,
                                   title_note=f" — {v_base.name}")
     else:
-        if seat_choice.startswith("Preferential"):
-            s_room.seat_front_first(s_students, dict(zip(v_df["student_id"], v_df["expected_gain"])))
-            v_df = predict_class(s_students, v_base, with_range=False)
         if group_of:
             fig = s_room.build_figure(grade_label=f"Grade {grade}", color_by="version", version_of=group_of, version_colors=colors,
                                       title_note=f" — {v_base.name}")

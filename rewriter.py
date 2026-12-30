@@ -810,6 +810,44 @@ def file_name(title: str) -> str:
     return re.sub(r"\s+", " ", t).strip(" .-")[-150:].strip(" .-") + ".docx"
 
 
+def who_gets_docx(assignment: str, versions: list[dict], seating: str) -> bytes:
+    """The teacher's list: which version goes to which desk. versions: [{color, paper, students: [(desk, name)]}]."""
+    from docx import Document
+    from docx.shared import Pt
+    doc = Document()
+    doc.styles["Normal"].font.name = "Calibri"
+    doc.styles["Normal"].font.size = Pt(12)
+    doc.add_heading("Who gets which version", level=1)
+    doc.add_paragraph().add_run(assignment).bold = True
+    doc.add_paragraph(f"Teacher copy: please don't hand this page out. Seats: {seating}.")
+    for v in versions:
+        doc.add_heading(f"{v['color']} version ({len(v['students'])} students)", level=2)
+        doc.add_paragraph("Give them: " + v["paper"])
+        t = doc.add_table(rows=1, cols=2)
+        t.style = "Light Grid Accent 1"
+        t.rows[0].cells[0].text, t.rows[0].cells[1].text = "Desk", "Student (synthetic)"
+        for desk, name in v["students"]:
+            c = t.add_row().cells
+            c[0].text, c[1].text = str(desk), name
+    doc.add_paragraph()
+    doc.add_paragraph("These are MIRROR's made-up students, not a real class list. Grouping by predicted success is a form "
+                      "of ability grouping: keep the same learning goal in every version, and decide for yourself who "
+                      "gets which one.")
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def bundle(files: list[tuple[str, bytes]]) -> bytes:
+    """One .zip with every file."""
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files:
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
 def log_download(assignment: str, result: dict, version: str = "", confirmed: bool = True) -> None:
     c = result["counts"]
     row = dict(date=dt.datetime.now().isoformat(timespec="seconds"), assignment=assignment, version=version,
