@@ -24,6 +24,7 @@ with fictitious names marked "synthetic". The AI sees only the blank assignment
 from __future__ import annotations
 
 import copy
+import re
 import traceback
 from dataclasses import replace
 import shutil
@@ -52,7 +53,7 @@ import rewriter
 import subjects
 import teacher_profile as tp
 from assignments import (ASSIGNMENT_TYPES, FEEDBACK, ITEM_TYPES, TAUGHT, TAUGHT_NAMES, Assignment,
-                         compare_versions, equity_report, in_zone, load_approved, predict_class)
+                         compare_versions, equity_report, in_zone, load_approved, predict_class, predict_student)
 from classroom import ChartMismatch, Classroom
 from students import generate_class
 
@@ -423,6 +424,28 @@ def privacy_ok(key: str, rewrite: bool = False) -> bool:
 # The rewrite panel (used in tab 4 and for each version in tab 5)
 # ---------------------------------------------------------------------------
 
+def nothing_helps(students, a: Assignment, goal: str) -> str:
+    """Said when no change MIRROR can suggest improves the chosen goal. That doesn't mean the assignment fits."""
+    pct = [predict_student(s, a).pct_correct for s in students]
+    lo, hi, avg = cal.assume("green_from"), cal.assume("blue_from"), sum(pct) / len(pct)
+    zone = f"{round(100 * lo)}–{round(100 * hi)}% zone"
+    inside = sum(lo <= p <= hi for p in pct)
+    first = {"reach": f"None of the changes MIRROR can suggest moves more students into the {zone}. ",
+             "average": "None of the changes MIRROR can suggest brings this class closer to 80% correct. ",
+             "lowest5": "None of the changes MIRROR can suggest brings the 5 students farthest from 80% closer. "}[goal]
+    now = f"Right now {inside} of {len(pct)} students {'is' if inside == 1 else 'are'} in the {zone}, and the class average is {avg:.0%} correct. "
+    if avg < lo:
+        return first + now + ("This assignment may be too hard for this class. Try another goal, or choose an easier "
+                              "assignment.")
+    if avg > hi:
+        return first + now + ("This assignment may be too easy for this class. Try another goal, or choose a harder "
+                              "assignment.")
+    if inside * 2 < len(pct):
+        return first + now + ("The average is about right, but the students are spread widely: some will find it too "
+                              "hard and others too easy.")
+    return first + now + "The assignment fits most of this class as it is."
+
+
 def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label: str = "",
                   offered: list[dict] | None = None, extra_note: str = ""):
     """AI rewrite → 3 AI solves + program check → flags → confirm → Word download."""
@@ -484,7 +507,10 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
                 res = rewriter.check_rewrite(src, base.subject, changes, ask_ai(), teacher_key, notes,
                                              f"{version_label} version" if version_label else "", base.grade,
                                              base.language, with_prior(lesson_notes))
-            st.session_state[run_key] = dict(sig=sig, res=res)
+            tries = st.session_state.setdefault("rewrite_tries", {})
+            tries[(base.name, version_label)] = tries.get((base.name, version_label), 0) + 1
+            st.session_state[run_key] = dict(sig=sig, res=res, title=rewriter.rewrite_title(
+                base.name, tries[(base.name, version_label)], version_label))
             hosting.demo_spend_si(st)
         except (reader.ReaderError, rewriter.RewriteError) as e:
             st.error(str(e))
@@ -504,6 +530,7 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
         return
     res = got["res"]
     rw, checks, counts = res["rewrite"], res["checks"], res["counts"]
+    st.markdown("##### " + re.sub(r"([\\`*_\[\]$#~])", r"\\\1", got["title"]))
     c = st.columns(3)
     c[0].metric("Checked and agreed", counts["ok"])
     c[1].metric("Flagged", counts["flag"])
@@ -574,11 +601,12 @@ def rewrite_panel(base: Assignment, changes: list[str], key: str, version_label:
 
     ok = st.checkbox("I read the new assignment and its answer key, and checked every flagged and open-ended "
                      f"{w['item']}.", key=f"{key}_confirm")
-    fname = f"{reader._slug(base.name)}{'_' + version_label.lower() if version_label else ''}_revised.docx"
-    st.download_button("Download Word file (.docx)", rewriter.build_docx(rw, checks, version_label),
+    fname = rewriter.file_name(got["title"])
+    st.download_button("Download Word file (.docx)", rewriter.build_docx(rw, checks, version_label, got["title"]),
                        file_name=fname, disabled=not ok, type="primary", key=f"{key}_dl",
                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                        on_click=rewriter.log_download, args=(base.name, res, version_label, True))
+    st.caption(f"Saves as “{fname}”. The teacher's page shows this name; students see only the assignment's title.")
     if not ok:
         st.caption("The download unlocks after you tick the box. SI can make mistakes; the checks reduce "
                    "them but can't rule them out.")
@@ -1282,8 +1310,7 @@ with tab_suggest:
         rec, units = sug["rec"], sug["rec"]["units"]
         prof_data = tp.load(st.session_state.get("teacher", ""))
         if not rec["plan"]:
-            st.success("No change in the list is predicted to help this class. The assignment already fits "
-                       "these students well.")
+            st.info(nothing_helps(students, s_base, goal))
         else:
             st.markdown(f"**Suggested:** {recommender.GOALS[goal].lower()} goes from "
                         f"{recommender.fmt(rec['base_score'], goal)} to {recommender.fmt(rec['best_score'], goal)} "
@@ -1373,8 +1400,10 @@ with tab_versions:
     if vs and vs["key"] == v_key:
         res = vs["res"]
         best_k = res["best_k"]
+        helped = any(o["improvement"] > 1e-9 for o in res["options"].values())
         st.markdown(f"**Suggestion: {best_k} version{'s' if best_k > 1 else ''}.** "
-                    + ("One version works about as well as more, so extra versions aren't worth the extra work."
+                    + (nothing_helps(students, v_base, v_goal) if not helped else
+                       "One version works about as well as more, so extra versions aren't worth the extra work."
                        if best_k == 1 else "Fewer versions would leave noticeably more students far from the 80% target."))
         st.dataframe(res["table"], hide_index=True, width="stretch")
         k_use = st.selectbox("Use this many versions", list(res["options"]),
@@ -1385,9 +1414,11 @@ with tab_versions:
         for v in opt["versions"]:
             with st.container(border=True):
                 st.markdown(chip(v["color"], v["hex"]) + f" **{v['n']} students** · predicted "
-                            f"{v['success_low']:.0%}–{v['success_high']:.0%} correct on the original",
+                            f"{v['success_low']:.0%}–{v['success_high']:.0%} correct on the assignment as it is now",
                             unsafe_allow_html=True)
-                st.markdown("Changes: " + ("; ".join(p["change"] for p in v["plan"]) or "none — keep the original"))
+                st.markdown("Changes: " + ("; ".join(p["change"] for p in v["plan"]) or (
+                    "none — use " + ("the assignment you uploaded, " if reader.source_text(v_base.name) else "")
+                    + f"“{v_base.name}”, as it is")))
                 st.caption("Students: " + ", ".join(v["students"]))
                 if v["plan"]:
                     with st.expander(f"Rewrite the {v['color']} version"):

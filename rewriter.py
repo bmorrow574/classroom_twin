@@ -659,7 +659,8 @@ def grid_png(g: dict) -> bytes:
     return _GRID_CACHE[key]
 
 
-def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
+def build_docx(rw: dict, checks: list[dict], version_label: str = "", title: str = "") -> bytes:
+    """title: the rewrite's full name, printed on the teacher's page only; students see the assignment's own title."""
     from docx import Document
     from docx.enum.text import WD_BREAK
     from docx.shared import Inches, Pt, RGBColor
@@ -752,6 +753,8 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
     # teacher copy
     doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
     doc.add_heading("Answer key (teacher copy)" + (f" — Form {version_label}" if version_label else ""), level=1)
+    if title:
+        doc.add_paragraph().add_run(title).bold = True
     t = doc.add_table(rows=1, cols=3)
     t.style = "Light Grid Accent 1"
     for c, h in zip(t.rows[0].cells, ("#", "Answer", "Checks")):
@@ -794,6 +797,17 @@ def build_docx(rw: dict, checks: list[dict], version_label: str = "") -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+def rewrite_title(assignment: str, number: int = 1, version_label: str = "") -> str:
+    """'Unit 3 HW - Rewrite 2 - Blue version': which assignment it came from, which try it is, and which version."""
+    return f"{assignment} - Rewrite {number}" + (f" - {version_label} version" if version_label else "")
+
+
+def file_name(title: str) -> str:
+    """The title as a Word file name. Characters that computers don't allow in file names are left out."""
+    t = re.sub(r"[\\/|]+", "-", re.sub(r'[:*?"<>\x00-\x1f]+', "", title))
+    return re.sub(r"\s+", " ", t).strip(" .-")[-150:].strip(" .-") + ".docx"
 
 
 def log_download(assignment: str, result: dict, version: str = "", confirmed: bool = True) -> None:
